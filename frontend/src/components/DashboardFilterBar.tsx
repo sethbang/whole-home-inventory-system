@@ -13,6 +13,9 @@ import type { FilterAction, FilterState } from '../pages/Dashboard.filters';
 export interface DashboardFilterBarProps {
   filters: FilterState;
   dispatch: Dispatch<FilterAction>;
+  /** Raw search text — committed to ``filters.query`` after a debounce. */
+  searchInput: string;
+  onSearchChange: (value: string) => void;
   categories: string[] | undefined;
   locations: string[] | undefined;
 }
@@ -24,6 +27,8 @@ const labelClass = 'block text-sm font-medium leading-6 text-fg';
 export default function DashboardFilterBar({
   filters,
   dispatch,
+  searchInput,
+  onSearchChange,
   categories,
   locations,
 }: DashboardFilterBarProps) {
@@ -39,10 +44,8 @@ export default function DashboardFilterBar({
               type="text"
               name="search"
               id="search"
-              value={filters.query}
-              onChange={(e) =>
-                dispatch({ type: 'SET_QUERY', value: e.target.value })
-              }
+              value={searchInput}
+              onChange={(e) => onSearchChange(e.target.value)}
               className={fieldClass}
               placeholder="Search items..."
             />

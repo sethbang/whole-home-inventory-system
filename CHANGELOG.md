@@ -85,6 +85,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   job-completion handler in `VisionIdentifyButton` ran inside `useMemo`
   (setState + callback during render); it is now a `useEffect`, matching
   the other job-poll consumers. Flagged by react-hooks 7.
+- **Dashboard search no longer loses focus after each keystroke.** Each
+  keystroke started a new items query, and the full-page loading spinner
+  unmounted the filter bar while it loaded. The previous results now stay
+  on screen during refetch, and the search is debounced (250ms, matching
+  Browse) so a typed word becomes a single request.
 - **Backend startup log no longer claims `REDIS_URL unset`** when the
   URL is set but Redis is unreachable; that case now logs a warning
   saying so.

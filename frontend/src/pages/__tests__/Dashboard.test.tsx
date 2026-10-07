@@ -125,6 +125,81 @@ describe('Dashboard', () => {
     });
   });
 
+  it('debounces the search input into a single request', async () => {
+    renderDashboard();
+    await waitFor(() => {
+      expect(screen.getByText('Hammer')).toBeInTheDocument();
+    });
+
+    const search = screen.getByLabelText('Search');
+    fireEvent.change(search, { target: { value: 'd' } });
+    fireEvent.change(search, { target: { value: 'dr' } });
+    fireEvent.change(search, { target: { value: 'drill' } });
+
+    // The input reflects every keystroke immediately...
+    expect(search).toHaveValue('drill');
+
+    // ...but only the final coalesced query reaches the API.
+    await waitFor(() => {
+      expect(items.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ query: 'drill', page: 1 }),
+      );
+    });
+    const queries = (items.list as ReturnType<typeof vi.fn>).mock.calls.map(
+      ([f]) => f.query,
+    );
+    expect(queries).not.toContain('d');
+    expect(queries).not.toContain('dr');
+  });
+
+  it('does not reset the page when the search text is unchanged', async () => {
+    (items.list as ReturnType<typeof vi.fn>).mockResolvedValue(
+      makeListResponse([hammer, toaster], 40),
+    );
+    renderDashboard();
+    await waitFor(() => {
+      expect(screen.getByText('Hammer')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getAllByText('Next')[0]);
+    await waitFor(() => {
+      expect(items.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 2 }),
+      );
+    });
+
+    // Wait past the debounce window; an idle search box must not bounce
+    // the user back to page 1.
+    await new Promise((r) => setTimeout(r, 400));
+    expect(items.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2 }),
+    );
+  });
+
+  it('keeps focus in the search input while a new query loads', async () => {
+    renderDashboard();
+    await waitFor(() => {
+      expect(screen.getByText('Hammer')).toBeInTheDocument();
+    });
+
+    // Hold the next list request open so the new query key stays pending.
+    (items.list as ReturnType<typeof vi.fn>).mockReturnValue(
+      new Promise(() => {}),
+    );
+    const search = screen.getByLabelText('Search');
+    search.focus();
+    fireEvent.change(search, { target: { value: 'd' } });
+
+    await waitFor(() => {
+      expect(items.list).toHaveBeenCalledWith(
+        expect.objectContaining({ query: 'd' }),
+      );
+    });
+    expect(screen.getByLabelText('Search')).toBe(search);
+    expect(search).toHaveFocus();
+    expect(screen.getByText('Hammer')).toBeInTheDocument();
+  });
+
   it('passes a category change through to items.list', async () => {
     renderDashboard();
     await waitFor(() => {
