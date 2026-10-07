@@ -49,7 +49,13 @@ async def lifespan(app: FastAPI):
     dev stack (no Redis) still works end-to-end.
     """
     app.state.arq = await get_arq_pool()
-    if app.state.arq is None:
+    if app.state.arq is None and settings.REDIS_URL:
+        # get_arq_pool already logged the connection failure.
+        logger.warning(
+            "ARQ pool unavailable (REDIS_URL set but unreachable); "
+            "service-layer enqueuers will run synchronously in-request"
+        )
+    elif app.state.arq is None:
         logger.info(
             "ARQ pool not configured (REDIS_URL unset); "
             "service-layer enqueuers will run synchronously in-request"
