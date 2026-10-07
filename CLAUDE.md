@@ -47,7 +47,7 @@ Test config lives in `frontend/vitest.config.ts` (jsdom, globals enabled, setup 
 ### Docker
 ```bash
 ./bin/whis up                                       # recommended: auto-detects LAN IP, mDNS, certs
-./bin/whis up --profile worker                      # passthrough flag — equivalent of below
+./bin/whis up --profile worker                      # passthrough flag; auto-added when REDIS_URL is set in .env
 ./bin/whis nas up                                   # NAS deployment variant (Redis + worker + mdns always on)
 
 # Direct compose still works without the wrapper (CORS_ORIGINS falls back to localhost):

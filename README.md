@@ -198,7 +198,7 @@ grep -q '^\.env$' .gitignore || echo '.env' >> .gitignore
 
 # Other profiles still pass through cleanly — bin/whis just shells out
 # to docker compose, so any flag you'd pass there works:
-./bin/whis up --profile worker            # + Redis + ARQ worker
+./bin/whis up --profile worker            # + Redis + ARQ worker (automatic when REDIS_URL is set in .env)
 ./bin/whis up --profile postgres          # + Postgres 16
 ./bin/whis up --profile postgres --profile worker   # full v3.0 stack
 

@@ -18,6 +18,11 @@
 #   WHIS_EXTRA_SANS    Comma-separated extra SANs baked into the cert
 #   WHIS_MDNS_HOSTNAME Advertise under a different hostname (default: whis)
 #   WHIS_NO_MDNS=1     Skip mDNS publishing entirely (Mac dns-sd or sidecar)
+#
+# Dev mode auto-enables `--profile worker` (Redis + ARQ worker) whenever
+# REDIS_URL is non-empty in the shell env or the repo-root `.env`, so the
+# backend never points at a Redis that isn't running. Leave REDIS_URL empty
+# for the synchronous (no-Redis) stack.
 
 set -euo pipefail
 
@@ -203,6 +208,19 @@ stop_mdns_mac() {
 # Compose invocation
 # ---------------------------------------------------------------------------
 
+# Effective REDIS_URL as compose will see it: shell env wins, else the last
+# `REDIS_URL=` line in the repo-root .env (surrounding quotes stripped).
+resolve_redis_url() {
+    if [ -n "${REDIS_URL+x}" ]; then
+        printf '%s' "${REDIS_URL}"
+        return 0
+    fi
+    [ -f "${REPO_ROOT}/.env" ] || return 0
+    sed -n 's/^[[:space:]]*REDIS_URL=//p' "${REPO_ROOT}/.env" \
+        | tail -n 1 \
+        | sed -e 's/^["'\'']//' -e 's/["'\'']$//'
+}
+
 compose_args() {
     # Re-emit `--env-file` flags so `.env.generated` overrides `.env`. Compose
     # v2.16+ supports multiple --env-file; we gated on that in
@@ -230,6 +248,11 @@ run_compose() {
         && [ "${IS_LINUX}" -eq 1 ] \
         && [ "${WHIS_NO_MDNS:-0}" != "1" ]; then
         profile_args+=(--profile mdns)
+    fi
+    # Applied to up/down/logs alike so `down` also stops redis + worker.
+    if [ "${mode}" = "dev" ] && [ -n "$(resolve_redis_url)" ]; then
+        profile_args+=(--profile worker)
+        [ "${1:-}" = "up" ] && log "REDIS_URL set — enabling worker profile (redis + ARQ worker)"
     fi
 
     local env_args=()

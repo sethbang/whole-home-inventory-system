@@ -28,7 +28,8 @@ services:
       - BACKUP_DIR=/app/backend/backups
       # When REDIS_URL is unset (default dev stack) the backend's enqueuers
       # fall back to synchronous execution — no worker required. Start the
-      # worker profile (`--profile worker`) to activate the async path.
+      # worker profile (`--profile worker`) to activate the async path;
+      # `bin/whis up` adds it automatically when REDIS_URL is non-empty.
       - REDIS_URL=${REDIS_URL-}
       # CORS allow-list. `WHIS_LAN_IP` is written into `.env.generated` by the
       # `bin/whis` wrapper at startup (auto-detected from the host's primary

@@ -70,12 +70,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `eslint-plugin-react-refresh` 0.5.8, `typescript-eslint` 8.73.
   `react-hooks/set-state-in-effect` is held at `warn` for now.
 
+- **`bin/whis up` now auto-enables the `worker` profile** (Redis + ARQ
+  worker) whenever `REDIS_URL` is non-empty in the shell env or the
+  repo-root `.env`. Previously a set `REDIS_URL` without
+  `--profile worker` left the backend retrying a nonexistent `redis`
+  host on every startup before falling back to synchronous mode. The
+  profile is also applied to `bin/whis down` / `logs`, so `down` stops
+  Redis and the worker too. Leave `REDIS_URL` empty for the
+  synchronous (no-Redis) stack.
+
 ### Fixed
 
 - **Vision identify could fire `onResult` during render.** The async
   job-completion handler in `VisionIdentifyButton` ran inside `useMemo`
   (setState + callback during render); it is now a `useEffect`, matching
   the other job-poll consumers. Flagged by react-hooks 7.
+- **Backend startup log no longer claims `REDIS_URL unset`** when the
+  URL is set but Redis is unreachable; that case now logs a warning
+  saying so.
 
 ## [3.3.1] - 2026-10-07
 
