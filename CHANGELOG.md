@@ -90,6 +90,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unmounted the filter bar while it loaded. The previous results now stay
   on screen during refetch, and the search is debounced (250ms, matching
   Browse) so a typed word becomes a single request.
+- **Frontend dev mode can no longer lock you out of login.** With dev
+  mode toggled on but the backend running `BYPASS_AUTH=false`, every
+  request 401'd on the placeholder `dev_token`; the reload re-seeded it
+  and the login form short-circuited without contacting the server. A
+  rejected `dev_token` now also switches dev mode off, so the real login
+  form appears.
 - **Backend startup log no longer claims `REDIS_URL unset`** when the
   URL is set but Redis is unreachable; that case now logs a warning
   saying so.

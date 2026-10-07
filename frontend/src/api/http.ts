@@ -47,6 +47,13 @@ apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
     if (error.response?.status === 401) {
+      // A rejected dev_token means the frontend dev-mode bypass is on but
+      // the backend has BYPASS_AUTH=false. Turn dev mode off as well —
+      // otherwise AuthContext re-seeds dev_token on reload and the login
+      // form never reaches the server, locking the user out.
+      if (localStorage.getItem('whis_token') === 'dev_token') {
+        localStorage.setItem('whis_dev_mode', 'false');
+      }
       localStorage.removeItem('whis_token');
       // Keep redirect scoped to browser context — guard against jsdom / node.
       if (typeof window !== 'undefined') {
