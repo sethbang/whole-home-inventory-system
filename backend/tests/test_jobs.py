@@ -243,3 +243,13 @@ def test_jobs_endpoint_handles_deserialization_error(
     assert body["status"] == "failed"
     assert body["result"] is None
     assert "un-deserializable" in body["error"]
+
+
+def test_worker_health_check_interval_fits_compose_healthcheck():
+    # The compose worker healthcheck runs ``arq --check`` every 30s, which
+    # passes while the worker's Redis sentinel exists. The sentinel expires
+    # after health_check_interval + 1s, so ARQ's 3600s default would mask a
+    # dead worker for an hour.
+    from app.jobs.worker import WorkerSettings
+
+    assert WorkerSettings.health_check_interval <= 30

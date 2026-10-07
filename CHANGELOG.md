@@ -85,6 +85,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   job-completion handler in `VisionIdentifyButton` ran inside `useMemo`
   (setState + callback during render); it is now a `useEffect`, matching
   the other job-poll consumers. Flagged by react-hooks 7.
+- **`worker` container no longer reports `unhealthy`.** It inherited the
+  backend image's `HEALTHCHECK`, which curls port 27182 — a port the ARQ
+  worker never listens on — so it was flagged unhealthy while processing
+  jobs normally. Both compose files now give the worker its own
+  healthcheck (`arq --check app.jobs.worker.WorkerSettings`), and
+  `WorkerSettings.health_check_interval` drops from ARQ's 3600s default
+  to 30s so a hung or disconnected worker turns unhealthy within about
+  a minute rather than an hour.
 - **Dashboard search no longer loses focus after each keystroke.** Each
   keystroke started a new items query, and the full-page loading spinner
   unmounted the filter bar while it loaded. The previous results now stay

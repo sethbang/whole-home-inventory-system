@@ -82,6 +82,12 @@ class WorkerSettings:
     # poll for the result after dispatch. 1 hour is plenty.
     keep_result = 3600
 
+    # How often the worker refreshes its Redis health sentinel (which
+    # expires after interval + 1s). The compose healthcheck runs
+    # ``arq --check`` against that key, so ARQ's 3600s default would let a
+    # dead worker report healthy for up to an hour.
+    health_check_interval = 30
+
     # Populated lazily by the ``arq`` CLI via this class-level property;
     # it calls ``WorkerSettings.redis_settings`` before binding.
     redis_settings = _redis_settings_or_default()

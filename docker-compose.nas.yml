@@ -154,6 +154,16 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     command: ["arq", "app.jobs.worker.WorkerSettings"]
+    # The image's Dockerfile HEALTHCHECK curls the backend's HTTP port,
+    # which the worker never listens on — override it with ARQ's own
+    # probe (checks the Redis sentinel key the worker refreshes every
+    # WorkerSettings.health_check_interval seconds).
+    healthcheck:
+      test: ["CMD", "arq", "--check", "app.jobs.worker.WorkerSettings"]
+      interval: 30s
+      timeout: 10s
+      start_period: 15s
+      retries: 3
     # Load project-root .env so the worker sees the same settings the
     # backend does — fail-fast guards and feature-flagged tasks need
     # identical inputs or they behave asymmetrically across services.
