@@ -7,4 +7,5 @@
 # release ships it yet (v2.11.9 still has 0.60.0). Unreachable for WHIS:
 # our Caddyfile uses no `templates` / `markdown` handlers, the only paths
 # that parse HTML. Remove once caddy:2-alpine ships x/net >= 0.62.0.
-CVE-2026-78661 exp:2026-11-30
+# Extended 2026-11-30: still no Caddy release with the fix (latest v2.11.9).
+CVE-2026-78661 exp:2026-12-31
