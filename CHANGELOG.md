@@ -70,12 +70,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `eslint-plugin-react-refresh` 0.5.8, `typescript-eslint` 8.73.
   `react-hooks/set-state-in-effect` is held at `warn` for now.
 
+- **`bin/whis up` now auto-enables the `worker` profile** (Redis + ARQ
+  worker) whenever `REDIS_URL` is non-empty in the shell env or the
+  repo-root `.env`. Previously a set `REDIS_URL` without
+  `--profile worker` left the backend retrying a nonexistent `redis`
+  host on every startup before falling back to synchronous mode. The
+  profile is also applied to `bin/whis down` / `logs`, so `down` stops
+  Redis and the worker too. Leave `REDIS_URL` empty for the
+  synchronous (no-Redis) stack.
+
 ### Fixed
 
 - **Vision identify could fire `onResult` during render.** The async
   job-completion handler in `VisionIdentifyButton` ran inside `useMemo`
   (setState + callback during render); it is now a `useEffect`, matching
   the other job-poll consumers. Flagged by react-hooks 7.
+- **`worker` container no longer reports `unhealthy`.** It inherited the
+  backend image's `HEALTHCHECK`, which curls port 27182 — a port the ARQ
+  worker never listens on — so it was flagged unhealthy while processing
+  jobs normally. Both compose files now give the worker its own
+  healthcheck (`arq --check app.jobs.worker.WorkerSettings`), and
+  `WorkerSettings.health_check_interval` drops from ARQ's 3600s default
+  to 30s so a hung or disconnected worker turns unhealthy within about
+  a minute rather than an hour.
+- **Dashboard search no longer loses focus after each keystroke.** Each
+  keystroke started a new items query, and the full-page loading spinner
+  unmounted the filter bar while it loaded. The previous results now stay
+  on screen during refetch, and the search is debounced (250ms, matching
+  Browse) so a typed word becomes a single request.
+- **Frontend dev mode can no longer lock you out of login.** With dev
+  mode toggled on but the backend running `BYPASS_AUTH=false`, every
+  request 401'd on the placeholder `dev_token`; the reload re-seeded it
+  and the login form short-circuited without contacting the server. A
+  rejected `dev_token` now also switches dev mode off, so the real login
+  form appears.
+- **Backend startup log no longer claims `REDIS_URL unset`** when the
+  URL is set but Redis is unreachable; that case now logs a warning
+  saying so.
 
 ## [3.3.1] - 2026-10-07
 

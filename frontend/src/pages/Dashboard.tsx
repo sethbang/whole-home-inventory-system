@@ -1,5 +1,9 @@
 import React from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { PlusIcon, TrashIcon } from '@heroicons/react/24/outline';
 import { items, ebay, facebook } from '../api/client';
@@ -29,6 +33,22 @@ export default function Dashboard() {
     filterReducer,
     initialFilterState,
   );
+  const [searchInput, setSearchInput] = React.useState(
+    initialFilterState.query,
+  );
+
+  // Debounce the search input so we're not firing a request on every
+  // keystroke (same 250ms window as Browse). The guard matters: SET_QUERY
+  // resets page to 1, so dispatching an unchanged query would bounce the
+  // user back to page 1.
+  React.useEffect(() => {
+    if (searchInput === filters.query) return;
+    const handle = window.setTimeout(() => {
+      dispatch({ type: 'SET_QUERY', value: searchInput });
+    }, 250);
+    return () => window.clearTimeout(handle);
+  }, [searchInput, filters.query]);
+
   const searchFilters = React.useMemo(
     () => toSearchFilters(filters),
     [filters],
@@ -72,6 +92,11 @@ export default function Dashboard() {
   const { data, isLoading } = useQuery<ItemListResponse>({
     queryKey: queryKeys.items.list(searchFilters),
     queryFn: () => items.list(searchFilters),
+    // Every filter change (incl. each search keystroke) is a new query key.
+    // Without this, the new key starts with no data, isLoading flips true,
+    // and the spinner branch below unmounts the filter bar — stealing
+    // focus from the search input mid-typing.
+    placeholderData: keepPreviousData,
   });
 
   const { data: categories } = useQuery<string[]>({
@@ -201,6 +226,8 @@ export default function Dashboard() {
       <DashboardFilterBar
         filters={filters}
         dispatch={dispatch}
+        searchInput={searchInput}
+        onSearchChange={setSearchInput}
         categories={categories}
         locations={locations}
       />
