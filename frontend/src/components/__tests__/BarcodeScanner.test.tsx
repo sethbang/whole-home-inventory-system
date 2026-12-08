@@ -1,4 +1,5 @@
-import { act, render } from '@testing-library/react';
+import type React from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import BarcodeScanner from '../BarcodeScanner';
 
@@ -74,7 +75,7 @@ describe('BarcodeScanner', () => {
     stubGetUserMedia(() => Promise.resolve(stream));
 
     const first = vi.fn();
-    const props = { onCapture: vi.fn(), onClose: vi.fn() };
+    const props = { onClose: vi.fn() };
     const { rerender } = render(<BarcodeScanner {...props} onBarcodeScan={first} />);
     await act(async () => {});
 
@@ -99,7 +100,7 @@ describe('BarcodeScanner', () => {
 
     const onScan = vi.fn();
     render(
-      <BarcodeScanner onCapture={vi.fn()} onClose={vi.fn()} onBarcodeScan={onScan} />,
+      <BarcodeScanner onClose={vi.fn()} onBarcodeScan={onScan} />,
     );
     await act(async () => {});
 
@@ -120,7 +121,7 @@ describe('BarcodeScanner', () => {
     stubGetUserMedia(() => new Promise<MediaStream>((r) => (resolve = r)));
 
     const { unmount } = render(
-      <BarcodeScanner onCapture={vi.fn()} onClose={vi.fn()} onBarcodeScan={vi.fn()} />,
+      <BarcodeScanner onClose={vi.fn()} onBarcodeScan={vi.fn()} />,
     );
     unmount();
     await act(async () => {
@@ -128,5 +129,101 @@ describe('BarcodeScanner', () => {
     });
 
     expect(track.stop).toHaveBeenCalled();
+  });
+
+  it('never submits the form it is rendered inside', async () => {
+    // Regression: the dialog's buttons had no type, so inside the item
+    // form "Take Photo" and the close button submitted it (saving the
+    // item early, or bouncing the edit page to the dashboard).
+    const { stream } = fakeStream();
+    stubGetUserMedia(() => Promise.resolve(stream));
+    const onSubmit = vi.fn((e: React.FormEvent) => e.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <BarcodeScanner onClose={vi.fn()} onBarcodeScan={vi.fn()} />
+      </form>,
+    );
+    await act(async () => {});
+
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const button of buttons) {
+      expect(button).toHaveAttribute('type', 'button');
+      fireEvent.click(button);
+    }
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('closes itself shortly after a successful scan', async () => {
+    vi.useFakeTimers();
+    const { stream } = fakeStream();
+    stubGetUserMedia(() => Promise.resolve(stream));
+    const onClose = vi.fn();
+    const onScan = vi.fn();
+    render(<BarcodeScanner onClose={onClose} onBarcodeScan={onScan} />);
+    await act(async () => {});
+
+    act(() => reader.emit('A'));
+    expect(onScan).toHaveBeenCalledWith('A');
+    // The confirmation shows first, so the user sees the scan landed.
+    expect(screen.getByText(/code scanned/i)).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      vi.advanceTimersByTime(1500);
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fire the auto-close after the scanner is already gone', async () => {
+    vi.useFakeTimers();
+    const { stream } = fakeStream();
+    stubGetUserMedia(() => Promise.resolve(stream));
+    const onClose = vi.fn();
+    const { unmount } = render(
+      <BarcodeScanner onClose={onClose} onBarcodeScan={vi.fn()} />,
+    );
+    await act(async () => {});
+    act(() => reader.emit('A'));
+    unmount();
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('offers a flashlight toggle when the camera supports one', async () => {
+    const applyConstraints = vi.fn().mockResolvedValue(undefined);
+    const track = {
+      stop: vi.fn(),
+      getCapabilities: () => ({ torch: true }),
+      applyConstraints,
+    };
+    const stream = {
+      getTracks: () => [track],
+      getVideoTracks: () => [track],
+    } as unknown as MediaStream;
+    stubGetUserMedia(() => Promise.resolve(stream));
+    render(<BarcodeScanner onClose={vi.fn()} onBarcodeScan={vi.fn()} />);
+    await act(async () => {});
+
+    const on = await screen.findByRole('button', { name: /turn on flashlight/i });
+    await act(async () => {
+      fireEvent.click(on);
+    });
+    expect(applyConstraints).toHaveBeenLastCalledWith({ advanced: [{ torch: true }] });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /turn off flashlight/i }));
+    });
+    expect(applyConstraints).toHaveBeenLastCalledWith({ advanced: [{ torch: false }] });
+  });
+
+  it('shows no flashlight toggle when the camera has none', async () => {
+    const { stream } = fakeStream();
+    stubGetUserMedia(() => Promise.resolve(stream));
+    render(<BarcodeScanner onClose={vi.fn()} onBarcodeScan={vi.fn()} />);
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: /flashlight/i })).toBeNull();
   });
 });

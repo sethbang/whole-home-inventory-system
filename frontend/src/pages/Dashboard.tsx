@@ -151,14 +151,14 @@ export default function Dashboard() {
         <div className="mt-4 sm:ml-16 sm:mt-0 flex space-x-4">
           {selectedItems.size > 0 && (
             <>
-              <button
+              <button type="button"
                 onClick={() => setShowDeleteConfirm(true)}
                 className="inline-flex items-center rounded-md bg-danger px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-danger"
               >
                 <TrashIcon className="h-5 w-5 mr-1" />
                 Delete Selected ({selectedItems.size})
               </button>
-              <button
+              <button type="button"
                 onClick={async () => {
                   try {
                     await ebay.exportItems({
@@ -172,7 +172,7 @@ export default function Dashboard() {
               >
                 Export eBay CSV ({selectedItems.size})
               </button>
-              <button
+              <button type="button"
                 onClick={async () => {
                   try {
                     await facebook.exportItems({
@@ -188,7 +188,7 @@ export default function Dashboard() {
               </button>
             </>
           )}
-          <button
+          <button type="button"
             onClick={() => {
               setShowDeleteAllConfirm(true);
               setDeleteAllConfirmCount(0);
@@ -380,7 +380,7 @@ export default function Dashboard() {
       {data && data.total > filters.page_size && (
         <div className="mt-4 flex items-center justify-between">
           <div className="flex flex-1 justify-between sm:hidden">
-            <button
+            <button type="button"
               onClick={() =>
                 dispatch({ type: 'SET_PAGE', value: filters.page - 1 })
               }
@@ -389,7 +389,7 @@ export default function Dashboard() {
             >
               Previous
             </button>
-            <button
+            <button type="button"
               onClick={() =>
                 dispatch({ type: 'SET_PAGE', value: filters.page + 1 })
               }
@@ -418,7 +418,7 @@ export default function Dashboard() {
                 className="isolate inline-flex -space-x-px rounded-md shadow-sm"
                 aria-label="Pagination"
               >
-                <button
+                <button type="button"
                   onClick={() =>
                     dispatch({ type: 'SET_PAGE', value: filters.page - 1 })
                   }
@@ -428,7 +428,7 @@ export default function Dashboard() {
                   <span className="sr-only">Previous</span>
                   Previous
                 </button>
-                <button
+                <button type="button"
                   onClick={() =>
                     dispatch({ type: 'SET_PAGE', value: filters.page + 1 })
                   }

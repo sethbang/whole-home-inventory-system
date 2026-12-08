@@ -29,6 +29,18 @@ export default tseslint.config(
         'warn',
         { allowConstantExport: true },
       ],
+      // A <button> without a type is a submit button. Inside a form that
+      // silently submits it: the camera dialogs' "Take Photo" and close
+      // buttons used to save the item. Always say which one you mean.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "JSXOpeningElement[name.name='button']:not(:has(JSXAttribute[name.name='type']))",
+          message:
+            'Give every <button> an explicit type ("button" or "submit"); the default is submit.',
+        },
+      ],
     },
   },
 )

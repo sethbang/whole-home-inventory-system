@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -29,6 +29,8 @@ import {
 export default function ItemDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  // Set by Add Item when some photos failed to upload after the item saved.
+  const handoverNotice = (useLocation().state as { notice?: string } | null)?.notice;
   const queryClient = useQueryClient();
   const [serverError, setServerError] = useState<string | null>(null);
   const [showCamera, setShowCamera] = useState(false);
@@ -322,6 +324,11 @@ export default function ItemDetail() {
             <div className="text-sm text-danger">{serverError}</div>
           </div>
         )}
+        {handoverNotice && (
+          <div role="status" className="rounded-md bg-warning-subtle p-4">
+            <div className="text-sm text-warning">{handoverNotice}</div>
+          </div>
+        )}
 
         <div className="space-y-8 divide-y divide-line">
           {item?.images && item.images.length > 0 && (
@@ -393,9 +400,10 @@ export default function ItemDetail() {
                   <button
                     type="button"
                     onClick={() => setShowCamera(true)}
-                    className="inline-flex items-center px-3 py-2 border border-line-strong shadow-sm text-sm font-medium rounded-md text-muted bg-surface-raised hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary sm:hidden"
+                    className="inline-flex shrink-0 items-center px-3 py-2 border border-line-strong shadow-sm text-sm font-medium rounded-md text-muted bg-surface-raised hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary"
                   >
-                    <CameraIcon className="h-5 w-5" />
+                    <CameraIcon className="h-5 w-5 mr-2" />
+                    Take Photo
                   </button>
                 </div>
               </div>

@@ -57,9 +57,9 @@ function ThemeProbe() {
     <div>
       <span data-testid="mode">{mode}</span>
       <span data-testid="resolved">{resolvedMode}</span>
-      <button onClick={() => setMode('day')}>set-day</button>
-      <button onClick={() => setMode('night')}>set-night</button>
-      <button onClick={() => setMode('system')}>set-system</button>
+      <button type="button" onClick={() => setMode('day')}>set-day</button>
+      <button type="button" onClick={() => setMode('night')}>set-night</button>
+      <button type="button" onClick={() => setMode('system')}>set-system</button>
     </div>
   );
 }

@@ -284,7 +284,7 @@ export default function Backups() {
             />
             Upload Backup
           </label>
-          <button
+          <button type="button"
             onClick={() => {
               setServerError(null);
               createBackup.mutate();
@@ -367,7 +367,7 @@ export default function Backups() {
                 <td className="px-6 py-4 whitespace-nowrap text-sm font-medium space-x-2">
                   {backup.status === 'completed' && (
                     <>
-                      <button
+                      <button type="button"
                         onClick={() => {
                           setServerError(null);
                           previewRestore.mutate(backup.id);
@@ -380,7 +380,7 @@ export default function Backups() {
                           ? 'Loading…'
                           : 'Restore'}
                       </button>
-                      <button
+                      <button type="button"
                         onClick={() => {
                           setServerError(null);
                           backups
@@ -395,7 +395,7 @@ export default function Backups() {
                       >
                         Download
                       </button>
-                      <button
+                      <button type="button"
                         onClick={() => {
                           if (
                             window.confirm(

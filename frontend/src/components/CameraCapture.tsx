@@ -1,6 +1,9 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { XMarkIcon, CameraIcon } from '@heroicons/react/24/outline';
 
+import TorchButton from './TorchButton';
+import { useTorch } from '../hooks/useTorch';
+
 // Each camera open gets its own liveness check, so a stream or retry that
 // outlives the dialog (closed mid permission prompt, StrictMode remount)
 // can tell it should shut down instead of leaking.
@@ -28,7 +31,8 @@ export default function CameraCapture({ onCapture, onClose }: CameraCaptureProps
   // Hold the stream in a ref so stopCamera has stable identity and the
   // unmount cleanup doesn't re-run every time `stream` changes.
   const streamRef = useRef<MediaStream | null>(null);
-  const [, setStream] = useState<MediaStream | null>(null);
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const torch = useTorch(stream);
   const [error, setError] = useState<string | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -215,10 +219,12 @@ export default function CameraCapture({ onCapture, onClose }: CameraCaptureProps
         <div className="p-4 flex justify-between items-center border-b">
           <h3 className="text-lg font-medium">Take Photo</h3>
           <button
+            type="button"
             onClick={() => {
               stopCamera();
               onClose();
             }}
+            aria-label="Close camera"
             className="text-subtle hover:text-subtle"
           >
             <XMarkIcon className="h-6 w-6" />
@@ -272,16 +278,19 @@ export default function CameraCapture({ onCapture, onClose }: CameraCaptureProps
               playsInline
               muted // Required for iOS autoplay
               controls={false}
+              // Rear camera: shown as-is. Mirroring only suits a selfie
+              // view and made labels in the shot read backwards.
               className="absolute inset-0 w-full h-full object-cover"
-              style={{ transform: 'scaleX(-1)' }} // Mirror the camera view
             />
           )}
         </div>
 
         <canvas ref={canvasRef} className="hidden" />
 
-        <div className="p-4 flex justify-center">
+        <div className="p-4 flex items-center justify-center gap-3">
+          {torch.supported && <TorchButton on={torch.on} onToggle={torch.toggle} />}
           <button
+            type="button"
             onClick={handleCapture}
             disabled={!!error}
             className="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-primary hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"

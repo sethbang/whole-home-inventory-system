@@ -150,7 +150,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                         <div className="my-1 border-t border-line" />
                         <Menu.Item>
                           {({ active }) => (
-                            <button
+                            <button type="button"
                               onClick={toggleDevMode}
                               className={classNames(
                                 active ? 'bg-surface-muted' : '',
@@ -163,7 +163,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                         </Menu.Item>
                         <Menu.Item>
                           {({ active }) => (
-                            <button
+                            <button type="button"
                               onClick={logout}
                               className={classNames(
                                 active ? 'bg-surface-muted' : '',
@@ -233,13 +233,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   <ThemeSegmentedControl size="md" />
                 </div>
                 <div className="mt-3 space-y-1">
-                  <button
+                  <button type="button"
                     onClick={toggleDevMode}
                     className="block w-full px-4 py-2 text-left text-base font-medium text-subtle hover:bg-surface-muted hover:text-fg"
                   >
                     {isDevMode ? 'Disable Dev Mode' : 'Enable Dev Mode'}
                   </button>
-                  <button
+                  <button type="button"
                     onClick={logout}
                     className="block w-full px-4 py-2 text-left text-base font-medium text-subtle hover:bg-surface-muted hover:text-fg"
                   >
