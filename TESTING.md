@@ -244,6 +244,49 @@ e2e/
 
 Until then, the [UAT_v3.1.md](UAT_v3.1.md) checklist serves as the manual E2E coverage matrix.
 
+### Browser checks with a fake camera
+
+The barcode scanner and the camera need a camera, which a desktop browser
+under automation doesn't have. `frontend/scripts/fake-camera.js` stands in
+for one. Load it as a page init script, so it runs before the app:
+
+- chrome-devtools MCP: pass the file's contents as `initScript` to
+  `new_page` or `navigate_page`.
+- Playwright: `page.addInitScript({ path: 'frontend/scripts/fake-camera.js' })`.
+
+It replaces `getUserMedia` with a moving canvas stream and exposes
+`window.__cam`:
+
+| Field | Use |
+|-------|-----|
+| `showCode` | Set `true` to draw a QR code for `WHIS-CODE-A`, which the scanner decodes. |
+| `deny` | Set `true` before opening a dialog to see the "Camera access is off" screen. |
+| `calls` | How many times the camera was asked for (Try again adds one). |
+| `tracks` | Every video track handed out. After closing, each `readyState` should be `"ended"`. |
+| `torchCalls` | Every flashlight `applyConstraints` call. The tracks report torch support, so the flashlight button shows. |
+
+Run the checks against a throwaway stack, so your own data is untouched.
+It uses a scratch SQLite file, backend port 27183 and Vite port 5174:
+
+```bash
+S=$(mktemp -d)                      # scratch folder for the DB and uploads
+mkdir -p $S/uploads $S/backups
+cd backend && source venv/bin/activate
+export DATABASE_URL="sqlite:///$S/whis.db" UPLOAD_DIR=$S/uploads \
+  BACKUP_DIR=$S/backups BYPASS_AUTH=false CORS_ORIGINS=https://localhost:5174 \
+  REDIS_URL= SECRET_KEY=$(python -c "import secrets;print(secrets.token_urlsafe(48))")
+alembic upgrade head
+uvicorn app.main:app --host 127.0.0.1 --port 27183 \
+  --ssl-keyfile ../frontend/certs/key.pem --ssl-certfile ../frontend/certs/cert.pem &
+cd ../frontend
+VITE_BACKEND_URL=https://127.0.0.1:27183 npx vite --port 5174 --strictPort &
+```
+
+Register a user at `https://localhost:5174/register`, then check at phone
+size in both orientations (chrome-devtools `emulate` with
+`390x844x3,mobile,touch` and `844x390x3,mobile,touch,landscape`). Stop both
+servers and delete `$S` when done.
+
 ## Performance Testing
 
 Not formally automated. Spot-check approaches in use:
