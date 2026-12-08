@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 WHIS (Whole-Home Inventory System) — self-hosted household inventory. FastAPI + SQLite backend, React 19 + TypeScript + Tailwind + Vite PWA frontend. Served over HTTPS only (even in dev).
 
-Current version: **3.3.2** (see `CHANGELOG.md`).
+Current version: **3.3.3** (see `CHANGELOG.md`).
 
 ## Common commands
 
