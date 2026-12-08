@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { VideoCameraSlashIcon } from '@heroicons/react/24/outline';
 
 interface CameraBlockedProps {
@@ -7,6 +7,8 @@ interface CameraBlockedProps {
   onRetry: () => void;
   /** When given, offers the photo library instead (camera only). */
   onChoosePhotos?: (files: File[]) => void;
+  /** Extra content under the actions, e.g. the chosen photos and Done. */
+  footer?: ReactNode;
 }
 
 /**
@@ -18,6 +20,7 @@ export default function CameraBlocked({
   steps,
   onRetry,
   onChoosePhotos,
+  footer,
 }: CameraBlockedProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   return (
@@ -61,6 +64,7 @@ export default function CameraBlocked({
           </label>
         )}
       </div>
+      {footer}
     </div>
   );
 }
