@@ -122,6 +122,7 @@ export default function ItemDetail() {
   // Populate the form when an item loads. Later refetches of the same item
   // (after an image upload, a price refresh, a marketplace-field save) only
   // update fields the user hasn't touched, so edits in progress survive.
+  // Programmatic edits must pass `shouldDirty: true` to setValue for this.
   // Moving to a different item loads every field fresh.
   const seededItemIdRef = useRef<string | null>(null);
   useEffect(() => {
@@ -226,7 +227,7 @@ export default function ItemDetail() {
         setValue('custom_fields', {
           ...current,
           ebay: { ...ebayFields, category_id: data.suggested_category.id },
-        });
+        }, { shouldDirty: true });
       }
     },
     onError: (err) => {
@@ -270,13 +271,15 @@ export default function ItemDetail() {
 
   const handleEbayFieldsChange = (fields: EbayFieldsData) => {
     const current = (watch('custom_fields') ?? {}) as Record<string, unknown>;
-    setValue('custom_fields', { ...current, ebay: fields });
+    setValue('custom_fields', { ...current, ebay: fields }, { shouldDirty: true });
     updateEbayFieldsMutation.mutate(fields);
   };
 
   const handleFbFieldsChange = (fields: FbFieldsData) => {
     const current = (watch('custom_fields') ?? {}) as Record<string, unknown>;
-    setValue('custom_fields', { ...current, facebook: fields });
+    setValue('custom_fields', { ...current, facebook: fields }, {
+      shouldDirty: true,
+    });
     updateFbFieldsMutation.mutate(fields);
   };
 
@@ -363,6 +366,7 @@ export default function ItemDetail() {
                           setValue(
                             'current_value',
                             String(median.toFixed(2)),
+                            { shouldDirty: true },
                           );
                         }}
                       />

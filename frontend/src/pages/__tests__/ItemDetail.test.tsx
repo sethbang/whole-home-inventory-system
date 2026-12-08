@@ -142,6 +142,32 @@ describe('ItemDetail', () => {
     expect(screen.getByLabelText(/^name$/i)).toHaveValue('My edit');
   });
 
+  it('keeps unsaved marketplace-field edits when the item refetches', async () => {
+    // eBay / Facebook / custom fields live inside custom_fields and are
+    // written with setValue, not a registered input.
+    renderComponent();
+    await waitFor(() => {
+      expect(screen.getByLabelText(/listing format/i)).toHaveValue('FIXED_PRICE');
+    });
+
+    fireEvent.change(screen.getByLabelText(/listing format/i), {
+      target: { value: 'AUCTION' },
+    });
+
+    (items.get as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...mockItem,
+      notes: 'Server notes',
+    });
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.items.all });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/^notes$/i)).toHaveValue('Server notes');
+    });
+    expect(screen.getByLabelText(/listing format/i)).toHaveValue('AUCTION');
+  });
+
   it('loads every field fresh when moving to a different item', async () => {
     let navigate!: NavigateFunction;
     const NavCapture = () => {

@@ -51,7 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Unsaved edits on an item survive a refresh of its data.** Uploading or
   deleting a photo, saving marketplace fields or refreshing the price
   refetches the item; that refetch used to reset the whole form. Fields you
-  have changed are now kept and the rest update.
+  have changed (including marketplace fields, the suggested eBay category
+  and an applied median price) are now kept and the rest update.
 - **Save can't be pressed twice.** Save on Add Item and Edit Item stays
   disabled ("Saving...") until the request finishes, so a double tap on a
   slow connection no longer creates duplicate items.
