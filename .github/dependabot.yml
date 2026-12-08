@@ -74,6 +74,16 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      # glob is only here via vite-plugin-pwa -> workbox-build@7.4.1, which
+      # pins `glob@^11`. Fixes for GHSA-c6wh-w8c3-cv3g (and the minimatch
+      # advisories on glob's nested minimatch@10) only ship in glob >=14, so
+      # every attempt fails with `security_update_not_possible` and a red run
+      # on main (2026-12-08). Same-major 11.x fixes still flow through. Drop
+      # this once workbox-build accepts a newer glob. Deliberately *not*
+      # ignoring minimatch: `ignore` also blocks security updates, and the
+      # top-level minimatch (eslint) is fixable in-range.
+      - dependency-name: "glob"
+        versions: [">=12.0.0"]
     groups:
       frontend-minor-and-patch:
         applies-to: version-updates
