@@ -7,25 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.2] - 2026-12-08
+
+**Upgrade note:** rebuild the backend image (`./bin/whis up --build`
+or `docker compose up -d --build`; NAS: `./bin/whis nas up --build`); the code is not bind-mounted, so pulling
+the new source alone does not apply the fix. Existing backups, uploads and
+databases need no migration.
+
 ### Security
 
-- **Backup upload and restore file handling hardened.** Uploaded backups are
-  now stored under server-generated names, and the client's filename is
-  kept only as a display label. Rejected uploads no longer leave files
-  behind. Restored images are re-validated as images and written under
-  fresh names. Image cleanup refuses any path outside `UPLOAD_DIR`.
-  Uploading the same filename twice now keeps both archives instead of
-  overwriting the first.
+- **Backup and image file handling hardened against path traversal.**
+  Any signed-in user could previously write or read files outside the
+  backup and upload folders through crafted backup uploads or restored
+  archives. All operators should upgrade.
+  - Uploaded backups are stored under server-generated names. The client's
+    filename is kept only as a sanitized display label, and rejected
+    uploads no longer leave files behind. Uploading the same filename twice
+    now keeps both archives.
+  - Restore re-validates every archived image with the same checks as a
+    live upload and writes it under a fresh server-generated name, so
+    restored images can't overwrite other uploads or place non-image files
+    under `/uploads`.
+  - Image cleanup, thumbnail generation, backup creation and the Facebook
+    photo zip refuse any stored image filename that points outside
+    `UPLOAD_DIR`.
 - **Backend image: app code is no longer writable by the runtime user.**
   Only `/app/database`, `/app/backend/uploads` and `/app/backend/backups`
   (plus the default `/app/uploads` and `/app/backups`) are owned by
   uid 1000. Existing bind mounts are unaffected.
 - **Backend image no longer bakes in local data.** `.dockerignore` now
   excludes nested `database/`, `uploads/` and `backups/` folders (for
-  example `backend/backend/backups/`), which previously could copy real
-  inventory backups into locally built images.
+  example `backend/backend/backups/`), which could previously copy real
+  inventory backups into locally built images. If you have ever pushed or
+  shared a locally built backend image, check it for such folders.
+- **`SECURITY.md`** now points to GitHub private vulnerability reporting
+  instead of a placeholder address.
+
+### Changed
+
+- Restore now writes images under new filenames. Image files belonging to
+  items that a restore replaces are left in `UPLOAD_DIR` (as before); a
+  cleanup for these orphans is planned.
 
 ### Fixed
+
 
 - **Backend: `greenlet` is now an explicit dependency.**
   `opentelemetry-instrumentation-sqlalchemy` 0.67b1, which the `<1` range
