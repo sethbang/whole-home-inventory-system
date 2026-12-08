@@ -28,27 +28,10 @@ from app import models
 from app.rate_limit import limiter
 from app.utctime import utcnow
 
+# Every Item column except the server-owned keys. Derived from the table so
+# a column added later fails the round-trip test until backups carry it.
 ITEM_COLUMNS = [
-    "name",
-    "category",
-    "location",
-    "brand",
-    "model_number",
-    "serial_number",
-    "barcode",
-    "purchase_date",
-    "purchase_price",
-    "current_value",
-    "warranty_expiration",
-    "notes",
-    "custom_fields",
-    "created_at",
-    "updated_at",
-    "estimated_value_low",
-    "estimated_value_median",
-    "estimated_value_high",
-    "price_last_checked",
-    "price_provider",
+    c.name for c in models.Item.__table__.columns if c.name not in {"id", "owner_id"}
 ]
 
 
@@ -497,3 +480,97 @@ def test_restore_keeps_image_files_still_used_by_another_user(
 
     assert resp.status_code == 200, resp.text
     assert os.path.exists(os.path.join(upload_dir, shared))
+
+
+@pytest.mark.parametrize(
+    "custom_fields", [[1, 2], 5, "[1,2]", "5", "not json", {"a": {"b": 1}}]
+)
+def test_import_odd_custom_fields_never_500s(
+    client, auth_headers, user, db_session, custom_fields
+):
+    rows = [
+        {
+            "name": "odd",
+            "category": "C",
+            "location": "L",
+            "custom_fields": custom_fields,
+        },
+        {"name": "plain", "category": "C", "location": "L"},
+    ]
+    resp = _import(client, auth_headers, "items.json", json.dumps(rows).encode())
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["items_imported"] + len(body["errors"] or []) == 2
+    assert "plain" in [i.name for i in _owned_items(db_session, user)]
+
+
+def test_partial_image_write_is_removed_when_restore_fails(
+    client, auth_headers, user, db_session, monkeypatch
+):
+    import builtins
+
+    from app.services import backups as backups_module
+
+    existing = _seed_existing(db_session, user)
+    upload_dir = os.environ["UPLOAD_DIR"]
+    files_before = set(os.listdir(upload_dir))
+    archive = _zip(
+        [_legacy_item("one", images=[{"filename": "a.jpg"}])],
+        extra_files={"images/a.jpg": _jpeg_bytes()},
+    )
+    backup_id = _upload(client, auth_headers, archive)
+
+    class DiskFull:
+        def __init__(self, fh):
+            self._fh = fh
+
+        def write(self, data):
+            self._fh.write(data[:10])
+            raise OSError("No space left on device")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self._fh.close()
+
+    def fake_open(path, mode="r", *args, **kwargs):
+        fh = builtins.open(path, mode, *args, **kwargs)  # noqa: SIM115
+        if "w" in mode and os.path.realpath(str(path)).startswith(
+            os.path.realpath(upload_dir)
+        ):
+            return DiskFull(fh)
+        return fh
+
+    monkeypatch.setattr(backups_module, "open", fake_open, raising=False)
+
+    resp = _restore(client, auth_headers, backup_id, confirm=2)
+
+    assert resp.status_code == 500
+    assert [i.name for i in _owned_items(db_session, user)] == existing
+    assert set(os.listdir(upload_dir)) == files_before
+
+
+def test_cleanup_error_after_commit_still_reports_success(
+    client, auth_headers, user, db_session, monkeypatch
+):
+    from app.services import backups as backups_module
+
+    _seed_existing(db_session, user)
+    backup_id = _upload(client, auth_headers, _zip([_legacy_item("new")]))
+
+    def boom(_filename):
+        raise RuntimeError("cleanup exploded")
+
+    monkeypatch.setattr(backups_module, "remove_image_files_from_disk", boom)
+    item = _owned_items(db_session, user)[0]
+    db_session.add(
+        models.ItemImage(item_id=item.id, filename="x.jpg", file_path="uploads/x.jpg")
+    )
+    db_session.commit()
+
+    resp = _restore(client, auth_headers, backup_id, confirm=2)
+
+    assert resp.status_code == 200, resp.text
+    assert [i.name for i in _owned_items(db_session, user)] == ["new"]

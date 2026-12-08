@@ -534,24 +534,12 @@ class BackupService:
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
-        # Committed: remove the replaced items' files, unless another row
-        # still points at the same file (restores before 3.3.2 reused the
-        # archive's filenames, so users who restored the same backup can
-        # share one file).
-        still_used = (
-            set(
-                self.db.execute(
-                    select(models.ItemImage.filename).where(
-                        models.ItemImage.filename.in_(old_image_filenames)
-                    )
-                ).scalars()
-            )
-            if old_image_filenames
-            else set()
-        )
-        for filename in old_image_filenames:
-            if filename not in still_used:
-                remove_image_files_from_disk(filename)
+        # The restore is committed. Cleanup below is best effort: a failure
+        # here is logged but must not report a successful restore as failed.
+        try:
+            self._remove_replaced_image_files(old_image_filenames)
+        except Exception:
+            logger.exception("post-restore file cleanup failed for %s", backup_id)
         image_service = ImageService(db=self.db, user=self.user)
         for image in restored_images:
             try:
@@ -574,6 +562,26 @@ class BackupService:
                 if isinstance(it, dict)
             ),
         }
+
+    def _remove_replaced_image_files(self, old_image_filenames: list[str]) -> None:
+        # Committed: remove the replaced items' files, unless another row
+        # still points at the same file (restores before 3.3.2 reused the
+        # archive's filenames, so users who restored the same backup can
+        # share one file).
+        still_used = (
+            set(
+                self.db.execute(
+                    select(models.ItemImage.filename).where(
+                        models.ItemImage.filename.in_(old_image_filenames)
+                    )
+                ).scalars()
+            )
+            if old_image_filenames
+            else set()
+        )
+        for filename in old_image_filenames:
+            if filename not in still_used:
+                remove_image_files_from_disk(filename)
 
     @staticmethod
     def _restore_image_file(
@@ -610,8 +618,16 @@ class BackupService:
         new_name = (
             f"{timestamp}_{uuid.uuid4()}{EXT_BY_FORMAT.get(pil_format, '.bin')}"
         )
-        with open(os.path.join(upload_dir, new_name), "wb") as fh:
-            fh.write(data)
+        target = os.path.join(upload_dir, new_name)
+        try:
+            with open(target, "wb") as fh:
+                fh.write(data)
+        except BaseException:
+            # Don't leave a truncated file behind (e.g. disk full); the
+            # caller only tracks files that were written completely.
+            if os.path.exists(target):
+                os.remove(target)
+            raise
         return new_name
 
     def _current_item_count(self) -> int:
