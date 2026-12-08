@@ -3,9 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CameraIcon, QrCodeIcon } from '@heroicons/react/24/outline';
+import { CameraIcon, PhotoIcon, QrCodeIcon } from '@heroicons/react/24/outline';
 
+import CameraCapture from '../components/CameraCapture';
 import ItemFormFields from '../components/ItemFormFields';
+import PendingPhotos from '../components/PendingPhotos';
 import { SectionErrorBoundary } from '../components/ErrorBoundary';
 import PriceEstimateCard from '../components/PriceEstimateCard';
 import VisionIdentifyButton from '../components/VisionIdentifyButton';
@@ -33,6 +35,7 @@ export default function AddItem() {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [serverError, setServerError] = useState<string | null>(null);
   const [showScanner, setShowScanner] = useState(false);
+  const [showCamera, setShowCamera] = useState(false);
   const [scanningStatus, setScanningStatus] = useState<string | null>(null);
   const [visionResult, setVisionResult] = useState<VisionResult | null>(null);
   // Track which form fields were populated by vision so we can render
@@ -99,23 +102,22 @@ export default function AddItem() {
       const { values, isDev } = params;
       const item = await items.create(values, isDev);
 
-      if (selectedFiles.length > 0) {
-        try {
-          await Promise.all(
-            selectedFiles.map((file) =>
-              uploadImageMutation.mutateAsync({ itemId: item.id, file }),
-            ),
-          );
-        } catch {
-          setServerError(
-            'Item was created but some images failed to upload. You can add them later.',
-          );
-        }
-      }
-      return item;
+      // Upload each photo on its own so one failure doesn't hide the rest.
+      const results = await Promise.allSettled(
+        selectedFiles.map((file) =>
+          uploadImageMutation.mutateAsync({ itemId: item.id, file }),
+        ),
+      );
+      const failedUploads = results.filter((r) => r.status === 'rejected').length;
+      return { item, failedUploads };
     },
-    onSuccess: (item) => {
-      navigate(`/items/${item.id}`);
+    onSuccess: ({ item, failedUploads }) => {
+      // This page unmounts on navigate, so report failures on the next one.
+      const notice =
+        failedUploads > 0
+          ? `Item saved, but ${failedUploads} photo${failedUploads === 1 ? '' : 's'} didn't upload. You can add ${failedUploads === 1 ? 'it' : 'them'} below.`
+          : undefined;
+      navigate(`/items/${item.id}`, notice ? { state: { notice } } : undefined);
     },
     onError: (err) => {
       setServerError(apiErrorMessage(err, 'Failed to create item'));
@@ -132,9 +134,11 @@ export default function AddItem() {
   };
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    if (event.target.files) {
-      setSelectedFiles(Array.from(event.target.files));
-    }
+    const picked = event.target.files ? Array.from(event.target.files) : [];
+    // Add to (not replace) photos already taken with the camera, and clear
+    // the input so picking the same file again still fires a change.
+    setSelectedFiles((prev) => [...prev, ...picked]);
+    event.target.value = '';
   };
 
   return (
@@ -167,54 +171,68 @@ export default function AddItem() {
           </div>
         )}
 
-        <div className="space-y-8 divide-y divide-line">
-          <div className="grid grid-cols-1 gap-y-6 sm:grid-cols-6 sm:gap-x-6">
-            <ItemFormFields
-              register={register}
-              errors={errors}
-              control={control}
-            />
+        <section
+          aria-labelledby="quick-capture-heading"
+          className="rounded-lg border border-line bg-surface-raised p-4 shadow-sm"
+        >
+          <h3 id="quick-capture-heading" className="text-base font-semibold text-fg">
+            Quick capture
+          </h3>
+          <p className="mt-1 text-sm text-muted">
+            Scan a barcode or take photos first. Identify with AI can then fill in the details below.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setShowScanner(true)}
+              className="inline-flex items-center px-3 py-2 border border-line-strong shadow-sm text-sm font-medium rounded-md text-muted bg-surface-raised hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary"
+            >
+              <QrCodeIcon className="h-5 w-5 mr-2" />
+              Scan Barcode
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCamera(true)}
+              className="inline-flex items-center px-3 py-2 border border-line-strong shadow-sm text-sm font-medium rounded-md text-muted bg-surface-raised hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary"
+            >
+              <CameraIcon className="h-5 w-5 mr-2" />
+              Take Photo
+            </button>
+            <label
+              htmlFor="images"
+              className="inline-flex items-center px-3 py-2 border border-line-strong shadow-sm text-sm font-medium rounded-md text-muted bg-surface-raised hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary cursor-pointer focus-within:ring-2 focus-within:ring-primary"
+            >
+              <PhotoIcon className="h-5 w-5 mr-2" />
+              Choose photos
+              <input
+                type="file"
+                id="images"
+                multiple
+                accept="image/*"
+                onChange={handleFileChange}
+                className="sr-only"
+              />
+            </label>
+            <SectionErrorBoundary label="vision identify">
+              <VisionIdentifyButton
+                onResult={setVisionResult}
+                maxFiles={4}
+              />
+            </SectionErrorBoundary>
+          </div>
 
-            <div className="sm:col-span-6">
-              <div>
-                <label htmlFor="images" className="block text-sm font-medium text-muted">
-                  Images
-                </label>
-                <div className="mt-1 flex items-center gap-4">
-                  <input
-                    type="file"
-                    id="images"
-                    multiple
-                    accept="image/*"
-                    onChange={handleFileChange}
-                    className="block w-full text-sm text-subtle file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-primary-subtle file:text-primary-hover hover:file:bg-primary-subtle-hover"
-                  />
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowScanner(true)}
-                      className="inline-flex items-center px-3 py-2 border border-line-strong shadow-sm text-sm font-medium rounded-md text-muted bg-surface-raised hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary"
-                    >
-                      <CameraIcon className="h-5 w-5 mr-2" />
-                      Camera
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowScanner(true)}
-                      className="inline-flex items-center px-3 py-2 border border-line-strong shadow-sm text-sm font-medium rounded-md text-muted bg-surface-raised hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary"
-                    >
-                      <QrCodeIcon className="h-5 w-5 mr-2" />
-                      Scan Barcode
-                    </button>
-                    <SectionErrorBoundary label="vision identify">
-                      <VisionIdentifyButton
-                        onResult={setVisionResult}
-                        maxFiles={4}
-                      />
-                    </SectionErrorBoundary>
-                  </div>
-                </div>
-              </div>
+          {scanningStatus && (
+            <p role="status" className="mt-3 rounded-md bg-primary-subtle p-3 text-sm text-primary">
+              {scanningStatus}
+            </p>
+          )}
+
+          <PendingPhotos
+            files={selectedFiles}
+            onRemove={(index) =>
+              setSelectedFiles((prev) => prev.filter((_, i) => i !== index))
+            }
+          />
 
               {visionResult && (
                 <SectionErrorBoundary
@@ -309,12 +327,6 @@ export default function AddItem() {
                 </div>
               )}
 
-              {scanningStatus && (
-                <div className="mt-2 rounded-md bg-primary-subtle p-4">
-                  <div className="text-sm text-primary">{scanningStatus}</div>
-                </div>
-              )}
-
               {showScanner && (
                 <Suspense
                   fallback={
@@ -324,12 +336,11 @@ export default function AddItem() {
                   }
                 >
                   <BarcodeScanner
-                    onCapture={(file: File) => {
-                      setSelectedFiles((prev) => [...prev, file]);
-                      setShowScanner(false);
-                    }}
                     onBarcodeScan={async (barcode: string) => {
-                      setScanningStatus('Looking up barcode...');
+                      // The digits go in straight away; the lookup only
+                      // checks whether you already own this item.
+                      setValue('barcode', barcode, { shouldDirty: true });
+                      setScanningStatus(`Scanned ${barcode}. Checking your inventory…`);
                       try {
                         const item = await items.lookupBarcode(barcode);
                         if (item) {
@@ -337,32 +348,44 @@ export default function AddItem() {
                           setValue('brand', item.brand ?? '');
                           setValue('model_number', item.model_number ?? '');
                           setValue('serial_number', item.serial_number ?? '');
-                          setValue('barcode', barcode);
-                          setScanningStatus('Item found! Form updated.');
-                          setShowScanner(false);
-                        } else {
-                          setValue('barcode', barcode);
                           setScanningStatus(
-                            'No item found for this barcode. Please fill in the details manually.',
+                            `Scanned ${barcode}. You already have "${item.name}" with this barcode; its details were copied in.`,
+                          );
+                        } else {
+                          setScanningStatus(
+                            `Scanned ${barcode}. Not in your inventory yet; fill in the details or use Identify with AI.`,
                           );
                         }
                       } catch (err) {
                         setScanningStatus(
                           apiErrorMessage(
                             err,
-                            'Error looking up barcode. Please try again.',
+                            `Scanned ${barcode}, but checking your inventory failed.`,
                           ),
                         );
                       }
                     }}
-                    onClose={() => {
-                      setShowScanner(false);
-                      setScanningStatus(null);
-                    }}
+                    // Closing keeps the scan result message visible.
+                    onClose={() => setShowScanner(false)}
                   />
                 </Suspense>
               )}
-            </div>
+
+          {showCamera && (
+            <CameraCapture
+              onCapture={(file) => setSelectedFiles((prev) => [...prev, file])}
+              onClose={() => setShowCamera(false)}
+            />
+          )}
+        </section>
+
+        <div className="space-y-8 divide-y divide-line">
+          <div className="grid grid-cols-1 gap-y-6 sm:grid-cols-6 sm:gap-x-6">
+            <ItemFormFields
+              register={register}
+              errors={errors}
+              control={control}
+            />
           </div>
         </div>
 

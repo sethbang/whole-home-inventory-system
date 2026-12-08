@@ -1,9 +1,11 @@
 import { useRef, useState, useCallback, useEffect } from 'react';
-import { XMarkIcon, CameraIcon, QrCodeIcon } from '@heroicons/react/24/outline';
+import { XMarkIcon, QrCodeIcon } from '@heroicons/react/24/outline';
 import { BrowserMultiFormatReader, Result } from '@zxing/library';
 
+import TorchButton from './TorchButton';
+import { useTorch } from '../hooks/useTorch';
+
 interface BarcodeScannerProps {
-  onCapture: (file: File) => void;
   onBarcodeScan: (result: string) => void;
   onClose: () => void;
 }
@@ -11,10 +13,11 @@ interface BarcodeScannerProps {
 // How long to ignore results after a successful scan, so one code held in
 // front of the camera isn't reported over and over.
 const SCAN_PAUSE_MS = 2000;
+// How long "Code scanned!" shows before the scanner closes itself.
+const CLOSE_AFTER_SCAN_MS = 900;
 
-export default function BarcodeScanner({ onCapture, onBarcodeScan, onClose }: BarcodeScannerProps) {
+export default function BarcodeScanner({ onBarcodeScan, onClose }: BarcodeScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(true);
@@ -25,13 +28,17 @@ export default function BarcodeScanner({ onCapture, onBarcodeScan, onClose }: Ba
   // The decode callback is registered once per stream, so it reads the
   // latest props and scan state through refs rather than closures.
   const onBarcodeScanRef = useRef(onBarcodeScan);
+  const onCloseRef = useRef(onClose);
   const lastScannedRef = useRef<string | null>(null);
   const pausedRef = useRef(false);
   const pauseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const torch = useTorch(stream);
 
   useEffect(() => {
     onBarcodeScanRef.current = onBarcodeScan;
-  }, [onBarcodeScan]);
+    onCloseRef.current = onClose;
+  }, [onBarcodeScan, onClose]);
 
   const stopCamera = useCallback(() => {
     // reset() stops the decode loop and the stream the reader was given.
@@ -47,6 +54,10 @@ export default function BarcodeScanner({ onCapture, onBarcodeScan, onClose }: Ba
     if (pauseTimerRef.current) {
       clearTimeout(pauseTimerRef.current);
       pauseTimerRef.current = null;
+    }
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
     }
   }, []);
 
@@ -102,6 +113,13 @@ export default function BarcodeScanner({ onCapture, onBarcodeScan, onClose }: Ba
           pauseTimerRef.current = null;
           setIsScanning(true);
         }, SCAN_PAUSE_MS);
+        // Let "Code scanned!" register, then get out of the way.
+        if (!closeTimerRef.current) {
+          closeTimerRef.current = setTimeout(() => {
+            closeTimerRef.current = null;
+            onCloseRef.current();
+          }, CLOSE_AFTER_SCAN_MS);
+        }
       })
       .catch((err: unknown) => {
         if (readerRef.current !== reader) return; // closed meanwhile
@@ -110,41 +128,18 @@ export default function BarcodeScanner({ onCapture, onBarcodeScan, onClose }: Ba
       });
   }, [stream]);
 
-  const handleCapture = () => {
-    if (videoRef.current && canvasRef.current) {
-      const video = videoRef.current;
-      const canvas = canvasRef.current;
-      const context = canvas.getContext('2d');
-
-      if (context) {
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        context.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-        canvas.toBlob((blob) => {
-          if (blob) {
-            const file = new File([blob], `camera-capture-${Date.now()}.jpg`, {
-              type: 'image/jpeg',
-            });
-            onCapture(file);
-            stopCamera();
-            onClose();
-          }
-        }, 'image/jpeg');
-      }
-    }
-  };
-
   return (
     <div className="fixed inset-0 bg-overlay bg-opacity-75 z-50 flex items-center justify-center p-4">
       <div className="bg-surface-raised rounded-lg shadow-xl max-w-lg w-full overflow-hidden">
         <div className="p-4 flex justify-between items-center border-b">
-          <h3 className="text-lg font-medium">Scan Barcode or Take Photo</h3>
+          <h3 className="text-lg font-medium">Scan Barcode</h3>
           <button
+            type="button"
             onClick={() => {
               stopCamera();
               onClose();
             }}
+            aria-label="Close scanner"
             className="text-subtle hover:text-subtle"
           >
             <XMarkIcon className="h-6 w-6" />
@@ -179,17 +174,11 @@ export default function BarcodeScanner({ onCapture, onBarcodeScan, onClose }: Ba
           )}
         </div>
 
-        <canvas ref={canvasRef} className="hidden" />
-
-        <div className="p-4 flex justify-center space-x-4">
-          <button
-            onClick={handleCapture}
-            disabled={!!error}
-            className="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-primary hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <CameraIcon className="h-5 w-5 mr-2" />
-            Take Photo
-          </button>
+        <div className="p-4 flex items-center justify-center gap-3">
+          <p className="text-sm text-muted">
+            Hold the barcode inside the frame.
+          </p>
+          {torch.supported && <TorchButton on={torch.on} onToggle={torch.toggle} />}
         </div>
       </div>
     </div>

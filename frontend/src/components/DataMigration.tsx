@@ -92,13 +92,13 @@ const DataMigration: React.FC = () => {
           <h3 className="text-lg font-medium mb-2">Export Items</h3>
           <p className="text-muted mb-3">Download your items in CSV or JSON format</p>
           <div className="flex space-x-4">
-            <button
+            <button type="button"
               onClick={() => handleExport('csv')}
               className="bg-primary text-white px-4 py-2 rounded hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-primary"
             >
               Export as CSV
             </button>
-            <button
+            <button type="button"
               onClick={() => handleExport('json')}
               className="bg-success text-white px-4 py-2 rounded hover:bg-success/85 focus:outline-none focus:ring-2 focus:ring-success"
             >

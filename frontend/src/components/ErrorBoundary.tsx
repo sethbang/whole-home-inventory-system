@@ -54,7 +54,7 @@ export function RouteErrorBoundary() {
       <div className="max-w-md rounded-lg border border-danger bg-danger-subtle p-6 text-center">
         <h1 className="mb-2 text-lg font-semibold text-danger">{title}</h1>
         <p className="mb-4 text-sm text-danger">{detail}</p>
-        <button
+        <button type="button"
           onClick={() => window.location.reload()}
           className="rounded bg-danger px-4 py-2 text-sm font-medium text-white hover:bg-danger"
         >
@@ -96,7 +96,7 @@ function DefaultSectionFallback({
     >
       <p className="font-semibold">{label} failed to load</p>
       <p className="mt-1 text-xs">{detail}</p>
-      <button
+      <button type="button"
         onClick={resetErrorBoundary}
         className="mt-2 rounded border border-warning bg-warning-subtle px-2 py-1 text-xs font-medium text-warning hover:bg-warning/85"
       >

@@ -221,6 +221,30 @@ describe('ItemDetail', () => {
     expect(items.update).toHaveBeenCalledTimes(1);
   });
 
+  it('shows a notice handed over by the page that navigated here', async () => {
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter
+          initialEntries={[
+            { pathname: '/items/123', state: { notice: "Item saved, but 1 photo didn't upload." } },
+          ]}
+        >
+          <Routes>
+            <Route path="/items/:id" element={<ItemDetail />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(/1 photo didn't upload/i)).toBeInTheDocument();
+  });
+
+  it('has a labelled Take Photo button that is not hidden on wider screens', async () => {
+    renderComponent();
+    const button = await screen.findByRole('button', { name: /take photo/i });
+    expect(button).toHaveAttribute('type', 'button');
+    expect(button.className).not.toMatch(/(^|\s)sm:hidden(\s|$)/);
+  });
+
   it('loads and displays item details', async () => {
     renderComponent();
 

@@ -25,8 +25,8 @@ function Consumer() {
   return (
     <div>
       <span data-testid="user">{user?.username ?? 'none'}</span>
-      <button onClick={() => void login('bob', 'pw')}>login</button>
-      <button onClick={logout}>logout</button>
+      <button type="button" onClick={() => void login('bob', 'pw')}>login</button>
+      <button type="button" onClick={logout}>logout</button>
     </div>
   );
 }
