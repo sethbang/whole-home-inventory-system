@@ -5,8 +5,8 @@ fastapi==0.165.2
 # removed APIs WHIS doesn't use (FastAPI provides its own
 # @app.middleware / @app.exception_handler).
 starlette>=1.10.0,<2
-uvicorn[standard]==0.54.0
-sqlalchemy==2.1.9
+uvicorn[standard]==0.55.0
+sqlalchemy==2.1.10
 # Required by SQLAlchemy's asyncio module, which opentelemetry-instrumentation-sqlalchemy
 # imports. SQLAlchemy 2.1 no longer installs greenlet automatically.
 greenlet>=3.1,<4
