@@ -31,8 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Flashlight button** in the photo camera and the scanner, shown only
-  when the browser reports the camera can control it (Chrome on Android;
-  some iPhones on recent iOS).
+  when the browser reports that the camera can control its light. Phones
+  and browsers without that support see no button.
 
 ### Changed
 
