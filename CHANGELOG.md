@@ -37,6 +37,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unreadable date, non-numeric price such as `$499`, a JSON entry that isn't
   an object) are listed in `errors` and the rest import. Rows without a name
   are now rejected. A database error at commit still fails the whole import.
+- **A wrong password keeps its error message.** A 401 from the login request
+  no longer triggers the session-expired redirect, which reloaded the page
+  and wiped "Incorrect username or password" before it could be read.
+- **The barcode scanner keeps scanning.** It stopped decoding after the
+  first scan or any re-render of the Add Item page. The reader now runs once
+  per camera stream and is fed that stream instead of opening a second one;
+  the 2-second pause after a scan only ignores results.
+- **Closing the camera or scanner releases the camera.** A stream that
+  arrived after the dialog closed (for example while the permission prompt
+  was open) stayed on with the camera light lit. The photo dialog's
+  playback retry is now bounded, stops when the dialog closes, and shows a
+  message if the preview never starts.
+- **Unsaved edits on an item survive a refresh of its data.** Uploading or
+  deleting a photo, saving marketplace fields or refreshing the price
+  refetches the item; that refetch used to reset the whole form. Fields you
+  have changed (including marketplace fields, the suggested eBay category
+  and an applied median price) are now kept and the rest update.
+- **Save can't be pressed twice.** Save on Add Item and Edit Item stays
+  disabled ("Saving...") until the request finishes, so a double tap on a
+  slow connection no longer creates duplicate items.
+- **"Delete All" on the dashboard says what it deletes.** It only ever
+  deleted the items on the current page of the current search, while the
+  button and confirmations said ALL. It is now "Delete N Shown", and the
+  dialog states how many other items are kept.
+- **Logout clears the previous user's data.** The in-memory query cache and
+  the service worker's offline API cache (`api-cache`) are cleared on logout
+  and on every successful login, so the next person on a shared device
+  can't see the previous user's inventory.
+- **The image delete button works on touch screens.** It only appeared on
+  hover, which phones don't have; it is now always visible on touch devices
+  and shows on keyboard focus on desktop.
 
 ### Changed
 

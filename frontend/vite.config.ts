@@ -77,6 +77,8 @@ export default defineConfig(({ mode }) => {
               urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
               handler: 'NetworkFirst',
               options: {
+                // Cleared on login/logout: keep in sync with API_CACHE_NAME
+                // in src/lib/clearUserData.ts.
                 cacheName: 'api-cache',
                 networkTimeoutSeconds: 10,
                 cacheableResponse: {

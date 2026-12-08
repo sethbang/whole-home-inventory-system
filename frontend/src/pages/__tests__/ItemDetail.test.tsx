@@ -2,7 +2,8 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import type { NavigateFunction } from 'react-router-dom';
 import ItemDetail from '../ItemDetail';
 import { items, ebay, images } from '../../api/client';
 import { queryKeys } from '../../api/queryKeys';
@@ -112,6 +113,113 @@ describe('ItemDetail', () => {
       </QueryClientProvider>
     );
   };
+
+  it('keeps unsaved edits when the item refetches', async () => {
+    // Regression: the form was reset to server values on every refetch, so
+    // uploading a photo or refreshing the price wiped edits in progress.
+    renderComponent();
+    await waitFor(() => {
+      expect(screen.getByLabelText(/^name$/i)).toHaveValue('Test Item');
+    });
+
+    fireEvent.change(screen.getByLabelText(/^name$/i), {
+      target: { value: 'My edit' },
+    });
+
+    (items.get as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...mockItem,
+      name: 'Server name',
+      notes: 'Server notes',
+    });
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.items.all });
+    });
+
+    // Untouched fields pick up the new server values; the edit survives.
+    await waitFor(() => {
+      expect(screen.getByLabelText(/^notes$/i)).toHaveValue('Server notes');
+    });
+    expect(screen.getByLabelText(/^name$/i)).toHaveValue('My edit');
+  });
+
+  it('keeps unsaved marketplace-field edits when the item refetches', async () => {
+    // eBay / Facebook / custom fields live inside custom_fields and are
+    // written with setValue, not a registered input.
+    renderComponent();
+    await waitFor(() => {
+      expect(screen.getByLabelText(/listing format/i)).toHaveValue('FIXED_PRICE');
+    });
+
+    fireEvent.change(screen.getByLabelText(/listing format/i), {
+      target: { value: 'AUCTION' },
+    });
+
+    (items.get as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...mockItem,
+      notes: 'Server notes',
+    });
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.items.all });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/^notes$/i)).toHaveValue('Server notes');
+    });
+    expect(screen.getByLabelText(/listing format/i)).toHaveValue('AUCTION');
+  });
+
+  it('loads every field fresh when moving to a different item', async () => {
+    let navigate!: NavigateFunction;
+    const NavCapture = () => {
+      navigate = useNavigate();
+      return null;
+    };
+    (items.get as ReturnType<typeof vi.fn>).mockImplementation(async (id: string) =>
+      id === '456' ? { ...mockItem, id: '456', name: 'Other Item' } : mockItem,
+    );
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/items/123']}>
+          <NavCapture />
+          <Routes>
+            <Route path="/items/:id" element={<ItemDetail />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByLabelText(/^name$/i)).toHaveValue('Test Item');
+    });
+    fireEvent.change(screen.getByLabelText(/^name$/i), {
+      target: { value: 'Unsaved edit on 123' },
+    });
+
+    await act(async () => {
+      navigate('/items/456');
+    });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/^name$/i)).toHaveValue('Other Item');
+    });
+  });
+
+  it('ignores a second Save while the update is in flight', async () => {
+    (items.update as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+
+    renderComponent();
+    await waitFor(() => {
+      expect(screen.getByLabelText(/^name$/i)).toHaveValue('Test Item');
+    });
+    const save = screen.getByRole('button', { name: /^save$/i });
+    fireEvent.click(save);
+    await waitFor(() => expect(items.update).toHaveBeenCalledTimes(1));
+
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(items.update).toHaveBeenCalledTimes(1);
+  });
 
   it('loads and displays item details', async () => {
     renderComponent();

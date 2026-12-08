@@ -88,6 +88,31 @@ describe('AddItem form', () => {
     expect(payload.purchase_date).toBeUndefined();
   });
 
+  it('ignores a second Save while the item is still being created', async () => {
+    // Regression: Save was only disabled while RHF validated, not while the
+    // create request was in flight, so a double tap made duplicate items.
+    (items.create as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+
+    renderAddItem();
+    fireEvent.change(screen.getByLabelText(/^name$/i), {
+      target: { value: 'Drill' },
+    });
+    fireEvent.change(screen.getByLabelText(/^category$/i), {
+      target: { value: 'Tools' },
+    });
+    fireEvent.change(screen.getByLabelText(/^location$/i), {
+      target: { value: 'Garage' },
+    });
+    const save = screen.getByRole('button', { name: /^save$/i });
+    fireEvent.click(save);
+    await waitFor(() => expect(items.create).toHaveBeenCalledTimes(1));
+
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(items.create).toHaveBeenCalledTimes(1);
+  });
+
   it('surfaces ApiError server detail as a server banner', async () => {
     (items.create as ReturnType<typeof vi.fn>).mockRejectedValue(
       new ApiError(400, 'Name is already in use'),

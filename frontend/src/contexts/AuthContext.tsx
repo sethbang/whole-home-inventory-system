@@ -5,6 +5,7 @@ import { useAuth } from './useAuth';
 import { useDevMode } from './useDevMode';
 import { isDevBypassAllowed } from '../lib/devBypass';
 import { logger } from '../lib/logger';
+import { clearUserData } from '../lib/clearUserData';
 
 const DEV_BUILD = import.meta.env.DEV;
 
@@ -90,6 +91,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     const response = await auth.login({ username, password });
+    // Drop anything cached for whoever used this browser before, including
+    // a session that expired (the 401 redirect doesn't go through logout).
+    await clearUserData();
     localStorage.setItem('whis_token', response.access_token);
     const u = await auth.getCurrentUser();
     setUser(u);
@@ -110,6 +114,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = () => {
     localStorage.removeItem('whis_token');
+    void clearUserData();
     setUser(null);
     navigate('/login');
   };

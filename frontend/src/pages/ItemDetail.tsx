@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -119,10 +119,16 @@ export default function ItemDetail() {
     defaultValues: addItemDefaults,
   });
 
-  // Populate the form once the item loads. ``reset`` with ``keepDirty: false``
-  // so subsequent manual edits aren't flagged until the user changes them.
+  // Populate the form when an item loads. Later refetches of the same item
+  // (after an image upload, a price refresh, a marketplace-field save) only
+  // update fields the user hasn't touched, so edits in progress survive.
+  // Programmatic edits must pass `shouldDirty: true` to setValue for this.
+  // Moving to a different item loads every field fresh.
+  const seededItemIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (!item) return;
+    const sameItem = seededItemIdRef.current === item.id;
+    seededItemIdRef.current = item.id;
     reset({
       name: item.name ?? '',
       category: item.category ?? '',
@@ -141,7 +147,7 @@ export default function ItemDetail() {
         : '',
       notes: item.notes ?? '',
       custom_fields: (item.custom_fields ?? {}) as Record<string, unknown>,
-    });
+    }, { keepDirtyValues: sameItem });
   }, [item, reset]);
 
   const updateItemMutation = useMutation({
@@ -221,13 +227,17 @@ export default function ItemDetail() {
         setValue('custom_fields', {
           ...current,
           ebay: { ...ebayFields, category_id: data.suggested_category.id },
-        });
+        }, { shouldDirty: true });
       }
     },
     onError: (err) => {
       setServerError(apiErrorMessage(err, 'Failed to lookup eBay category'));
     },
   });
+
+  // isSubmitting alone ends when the handler returns, before the request
+  // finishes; the mutation's pending state covers the round-trip.
+  const isSaving = isSubmitting || updateItemMutation.isPending;
 
   const onSubmit = (values: AddItemSubmitValues) => {
     setServerError(null);
@@ -261,13 +271,15 @@ export default function ItemDetail() {
 
   const handleEbayFieldsChange = (fields: EbayFieldsData) => {
     const current = (watch('custom_fields') ?? {}) as Record<string, unknown>;
-    setValue('custom_fields', { ...current, ebay: fields });
+    setValue('custom_fields', { ...current, ebay: fields }, { shouldDirty: true });
     updateEbayFieldsMutation.mutate(fields);
   };
 
   const handleFbFieldsChange = (fields: FbFieldsData) => {
     const current = (watch('custom_fields') ?? {}) as Record<string, unknown>;
-    setValue('custom_fields', { ...current, facebook: fields });
+    setValue('custom_fields', { ...current, facebook: fields }, {
+      shouldDirty: true,
+    });
     updateFbFieldsMutation.mutate(fields);
   };
 
@@ -354,6 +366,7 @@ export default function ItemDetail() {
                           setValue(
                             'current_value',
                             String(median.toFixed(2)),
+                            { shouldDirty: true },
                           );
                         }}
                       />
@@ -423,10 +436,10 @@ export default function ItemDetail() {
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSaving}
               className="ml-3 inline-flex justify-center rounded-md border border-transparent bg-primary py-2 px-4 text-sm font-medium text-white shadow-sm hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 disabled:opacity-60"
             >
-              {isSubmitting ? 'Saving...' : 'Save'}
+              {isSaving ? 'Saving...' : 'Save'}
             </button>
           </div>
         </div>

@@ -90,7 +90,7 @@ export default function ImageGallery({ images, onDelete }: ImageGalleryProps) {
                     e.stopPropagation();
                     handleDelete(image.id);
                   }}
-                  className="pointer-events-auto opacity-0 group-hover:opacity-100 transition-opacity p-2 bg-danger text-white rounded-full hover:bg-danger focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-danger"
+                  className="pointer-events-auto opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100 transition-opacity p-2 bg-danger text-white rounded-full hover:bg-danger focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-danger"
                   aria-label="Delete image"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">

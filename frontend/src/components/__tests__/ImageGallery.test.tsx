@@ -137,3 +137,14 @@ describe('ImageGallery', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
+
+it('does not hide the delete button unconditionally (touch has no hover)', () => {
+  // Regression: `opacity-0 group-hover:opacity-100` left the button
+  // invisible on phones, where `group-hover` never matches. Hiding it is
+  // only allowed behind the fine-pointer variant. The real media-query
+  // behaviour is checked in a browser; jsdom can't evaluate it.
+  render(<ImageGallery images={[makeImage()]} onDelete={vi.fn()} />);
+  const button = screen.getByRole('button', { name: /delete image/i });
+  expect(button.classList.contains('opacity-0')).toBe(false);
+  expect(button.className).toMatch(/pointer-fine:opacity-0/);
+});
