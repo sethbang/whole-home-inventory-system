@@ -174,6 +174,9 @@ jobs:
           tags: whis-frontend:ci
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,scope=frontend,mode=max
+          # Always rebuild the runtime stage so `apk upgrade` picks up new
+          # Alpine security fixes (same reasoning as the backend image).
+          no-cache-filters: runtime
 
       - name: Trivy scan — backend image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
