@@ -13,6 +13,7 @@ optional flavor was the barcode endpoint, which v2.1 already fixed.
 
 from __future__ import annotations
 
+import csv
 import io
 import json
 import logging
@@ -226,8 +227,11 @@ async def import_items(
 
     try:
         if filename.lower().endswith(".csv"):
-            df = pd.read_csv(io.StringIO(content.decode()))
-            records = df.to_dict("records")
+            # stdlib csv keeps every cell as text: blank cells stay "" (not
+            # NaN) and barcodes keep their leading zeros. utf-8-sig drops
+            # the BOM spreadsheet apps add.
+            reader = csv.DictReader(io.StringIO(content.decode("utf-8-sig")))
+            records = list(reader)
         elif filename.lower().endswith(".json"):
             records = json.loads(content)
             if not isinstance(records, list):

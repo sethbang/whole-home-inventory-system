@@ -17,10 +17,10 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from datetime import datetime
-from typing import Any
+from typing import Any, Optional
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
@@ -60,6 +60,55 @@ IMPORTABLE_FIELDS: set[str] = {
     "notes",
     "custom_fields",
 }
+
+
+class _ImportRow(schemas.ItemBase):
+    """Validation shape for one imported row.
+
+    Same field types as ``ItemBase`` but category/location may be blank,
+    matching what imports accepted before row validation existed.
+    """
+
+    category: Optional[str] = None
+    location: Optional[str] = None
+
+
+_IMPORT_TEXT_FIELDS = {"brand", "model_number", "serial_number", "barcode", "notes"}
+
+
+def _validate_import_row(raw: dict[str, Any]) -> dict[str, Any]:
+    """Normalize + validate one import row into ``models.Item`` kwargs."""
+    row: dict[str, Any] = {}
+    for key, value in raw.items():
+        if key not in IMPORTABLE_FIELDS:
+            continue
+        if isinstance(value, str) and value.strip() == "":
+            value = None  # CSV blank cell
+        elif (
+            key in _IMPORT_TEXT_FIELDS
+            and isinstance(value, (int, float))
+            and not isinstance(value, bool)
+        ):
+            value = str(value)  # JSON numbers for barcodes etc.
+        row[key] = value
+
+    custom_fields = row.get("custom_fields")
+    if isinstance(custom_fields, str):
+        try:
+            custom_fields = json.loads(custom_fields)
+        except json.JSONDecodeError:
+            custom_fields = None
+    if custom_fields:
+        # Coerce legacy custom_fields shapes into the v2.3 strict schema —
+        # unknown top-level keys land under user_defined rather than
+        # failing the whole row.
+        coerced = schemas.CustomFieldsSchema.coerce_from_raw(custom_fields)
+        custom_fields = (
+            coerced.model_dump(exclude_none=True) if coerced is not None else None
+        )
+    row["custom_fields"] = custom_fields or None
+
+    return _ImportRow.model_validate(row).model_dump()
 
 
 class ItemService:
@@ -311,59 +360,34 @@ class ItemService:
             )
         return records
 
-    def import_records(self, records: list[dict[str, Any]]) -> dict[str, Any]:
+    def import_records(self, records: list[Any]) -> dict[str, Any]:
         """Create Items from a list of dicts. Partial success is allowed.
 
         Unknown fields in the input are silently dropped (not an error —
         imports commonly carry audit columns like id/created_at that we
-        regenerate server-side). Per-row failures are collected into
-        ``errors`` rather than aborting the whole import.
+        regenerate server-side). Each row is validated against the item
+        schema before anything is added, so a malformed row (bad date,
+        non-numeric price, missing name, not an object) is reported in
+        ``errors`` and the remaining rows still import.
         """
         errors: list[str] = []
         items_imported = 0
 
-        for raw in records:
+        for index, raw in enumerate(records, start=1):
+            if not isinstance(raw, dict):
+                errors.append(f"Row {index}: not an item object")
+                continue
+            label = raw.get("name") or f"row {index}"
             try:
-                # Parse ISO date strings back into datetimes.
-                if raw.get("purchase_date"):
-                    raw["purchase_date"] = datetime.fromisoformat(raw["purchase_date"])
-                if raw.get("warranty_expiration"):
-                    raw["warranty_expiration"] = datetime.fromisoformat(
-                        raw["warranty_expiration"]
-                    )
-
-                safe = {k: v for k, v in raw.items() if k in IMPORTABLE_FIELDS}
-                if "custom_fields" in safe and isinstance(safe["custom_fields"], str):
-                    try:
-                        safe["custom_fields"] = json.loads(safe["custom_fields"])
-                    except json.JSONDecodeError:
-                        safe["custom_fields"] = None
-
-                # Coerce legacy custom_fields shapes into the v2.3 strict
-                # schema — unknown top-level keys land under user_defined
-                # rather than failing the whole row. Stored as a plain
-                # dict so SQLAlchemy can hand it straight to the JSON
-                # column.
-                if safe.get("custom_fields"):
-                    coerced = schemas.CustomFieldsSchema.coerce_from_raw(
-                        safe["custom_fields"]
-                    )
-                    safe["custom_fields"] = (
-                        coerced.model_dump(exclude_none=True)
-                        if coerced is not None
-                        else None
-                    )
-
-                db_item = models.Item(**safe, owner_id=self.user.id)
-                self.db.add(db_item)
-                items_imported += 1
-            except Exception:
-                logger.exception(
-                    "error importing record: %s", raw.get("name", "<unknown>")
-                )
-                # Don't leak exception text to the caller; surface just the
-                # item label so the frontend can show a per-row status.
-                errors.append(f"Error importing item {raw.get('name', '<unknown>')}")
+                data = _validate_import_row(raw)
+            except (ValidationError, ValueError, TypeError):
+                logger.info("rejected import row %s", index, exc_info=True)
+                # Don't leak validation internals; name the row so the
+                # frontend can show a per-row status.
+                errors.append(f"Error importing item {label}")
+                continue
+            self.db.add(models.Item(**data, owner_id=self.user.id))
+            items_imported += 1
 
         self.db.commit()
         return {
