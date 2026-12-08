@@ -36,6 +36,25 @@ vi.mock('../../api/client', () => ({
   },
 }));
 
+vi.mock('../../components/CameraCapture', () => ({
+  __esModule: true,
+  default: ({ onDone }: { onDone: (files: File[]) => void; onClose: () => void }) => (
+    <div data-testid="photo-camera">
+      <button
+        type="button"
+        onClick={() =>
+          onDone([
+            new File([new Uint8Array([1])], 'a.jpg', { type: 'image/jpeg' }),
+            new File([new Uint8Array([2])], 'b.jpg', { type: 'image/jpeg' }),
+          ])
+        }
+      >
+        stub-done-two
+      </button>
+    </div>
+  ),
+}));
+
 const mockItem: Item = {
   id: '123',
   owner_id: 'owner-1',
@@ -236,6 +255,55 @@ describe('ItemDetail', () => {
       </QueryClientProvider>,
     );
     expect(await screen.findByText(/1 photo didn't upload/i)).toBeInTheDocument();
+  });
+
+  it('uploads every photo from one camera session', async () => {
+    queryClient.setQueryData(queryKeys.items.lists(), []);
+    (images.upload as ReturnType<typeof vi.fn>).mockResolvedValue({});
+    renderComponent();
+    fireEvent.click(await screen.findByRole('button', { name: /take photo/i }));
+    await act(async () => {
+      fireEvent.click(await screen.findByText('stub-done-two'));
+    });
+    expect(screen.queryByTestId('photo-camera')).toBeNull();
+    await waitFor(() => expect(images.upload).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(queryKeys.items.lists())?.isInvalidated,
+      ).toBe(true),
+    );
+    expect(screen.queryByText(/didn't upload/i)).toBeNull();
+  });
+
+  it('says how many photos failed to upload', async () => {
+    (images.upload as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new Error('boom'));
+    renderComponent();
+    fireEvent.click(await screen.findByRole('button', { name: /take photo/i }));
+    await act(async () => {
+      fireEvent.click(await screen.findByText('stub-done-two'));
+    });
+    expect(
+      await screen.findByText("1 of 2 photos didn't upload."),
+    ).toBeInTheDocument();
+  });
+
+  it('shows that camera photos are uploading', async () => {
+    const finishers: Array<() => void> = [];
+    (images.upload as ReturnType<typeof vi.fn>).mockImplementation(
+      () => new Promise<void>((r) => finishers.push(r)),
+    );
+    renderComponent();
+    fireEvent.click(await screen.findByRole('button', { name: /take photo/i }));
+    await act(async () => {
+      fireEvent.click(await screen.findByText('stub-done-two'));
+    });
+    expect(screen.getByText(/uploading 2 photos/i)).toBeInTheDocument();
+    await act(async () => {
+      finishers.forEach((f) => f());
+    });
+    expect(screen.queryByText(/uploading/i)).toBeNull();
   });
 
   it('has a labelled Take Photo button that is not hidden on wider screens', async () => {

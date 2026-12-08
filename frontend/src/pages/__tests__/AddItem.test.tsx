@@ -51,22 +51,28 @@ vi.mock('../../components/BarcodeScanner', () => ({
 
 vi.mock('../../components/CameraCapture', () => ({
   __esModule: true,
-  default: ({
-    onCapture,
-    onClose,
-  }: {
-    onCapture: (file: File) => void;
-    onClose: () => void;
-  }) => (
+  // Like the real camera, Done hands back every kept photo at once and
+  // leaves closing to the page.
+  default: ({ onDone }: { onDone: (files: File[]) => void; onClose: () => void }) => (
     <div data-testid="photo-camera">
       <button
         type="button"
-        onClick={() => {
-          onCapture(new File([new Uint8Array([9])], 'shot.jpg', { type: 'image/jpeg' }));
-          onClose();
-        }}
+        onClick={() =>
+          onDone([new File([new Uint8Array([9])], 'shot.jpg', { type: 'image/jpeg' })])
+        }
       >
         stub-shutter
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          onDone([
+            new File([new Uint8Array([1])], 'a.jpg', { type: 'image/jpeg' }),
+            new File([new Uint8Array([2])], 'b.jpg', { type: 'image/jpeg' }),
+          ])
+        }
+      >
+        stub-done-two
       </button>
     </div>
   ),
@@ -267,6 +273,18 @@ describe('AddItem form', () => {
     fireEvent.change(screen.getByLabelText(/^location$/i), { target: { value: 'Garage' } });
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
     await waitFor(() => expect(images.upload).toHaveBeenCalledTimes(1));
+  });
+
+  it('adds every photo from one camera session', async () => {
+    let n = 0;
+    URL.createObjectURL = vi.fn(() => `blob:thumb-${++n}`);
+    renderAddItem();
+    fireEvent.click(screen.getByRole('button', { name: /take photo/i }));
+    fireEvent.click(await screen.findByText('stub-done-two'));
+    expect(screen.queryByTestId('photo-camera')).toBeNull();
+    const list = screen.getByRole('list', { name: /photos to add/i });
+    expect(within(list).getAllByRole('img')).toHaveLength(2);
+    URL.createObjectURL = vi.fn(() => 'blob:thumb');
   });
 
   it('adds library photos to camera photos instead of replacing them', async () => {

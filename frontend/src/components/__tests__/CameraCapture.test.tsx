@@ -205,9 +205,9 @@ describe('CameraCapture', () => {
       return { size, drawImage, canvasSizes, pending, flush, getUserMedia, track };
     }
 
-    async function open(props: { onDone?: (f: File[]) => void; onClose?: () => void } = {}) {
-      const onDone = props.onDone ?? vi.fn();
-      const onClose = props.onClose ?? vi.fn();
+    async function open() {
+      const onDone = vi.fn<(files: File[]) => void>();
+      const onClose = vi.fn<() => void>();
       render(<CameraCapture onDone={onDone} onClose={onClose} />);
       await act(async () => {});
       const video = document.querySelector('video')!;
@@ -255,7 +255,7 @@ describe('CameraCapture', () => {
         r.sw,
         r.sh,
       );
-      expect(cam.canvasSizes.at(-1)).toEqual([r.sw, r.sh]);
+      expect(cam.canvasSizes[cam.canvasSizes.length - 1]).toEqual([r.sw, r.sh]);
     });
 
     it('stops at 10 photos', async () => {

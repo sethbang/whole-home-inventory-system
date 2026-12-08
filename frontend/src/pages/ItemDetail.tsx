@@ -176,6 +176,27 @@ export default function ItemDetail() {
     },
   });
 
+  // Photos from one camera session upload together. The upload route has
+  // no rate limit, so they go in parallel; failures are counted rather than
+  // each overwriting the last error.
+  const [cameraUploads, setCameraUploads] = useState(0);
+  const uploadCameraPhotos = async (files: File[]) => {
+    if (!id || files.length === 0) return;
+    setCameraUploads((n) => n + files.length);
+    const results = await Promise.allSettled(
+      files.map((file) => images.upload(id, file)),
+    );
+    setCameraUploads((n) => n - files.length);
+    // Thumbnails surface on list cards — invalidate lists too.
+    queryClient.invalidateQueries({ queryKey: queryKeys.items.all });
+    const failed = results.filter((r) => r.status === 'rejected').length;
+    if (failed > 0) {
+      setServerError(
+        `${failed} of ${files.length} photo${files.length === 1 ? '' : 's'} didn't upload.`,
+      );
+    }
+  };
+
   const deleteImageMutation = useMutation({
     mutationFn: (imageId: string) => images.delete(imageId),
     onSuccess: () => {
@@ -410,12 +431,17 @@ export default function ItemDetail() {
 
               {showCamera && (
                 <CameraCapture
-                  onCapture={(file) => {
-                    uploadImageMutation.mutate(file);
+                  onDone={(files) => {
                     setShowCamera(false);
+                    void uploadCameraPhotos(files);
                   }}
                   onClose={() => setShowCamera(false)}
                 />
+              )}
+              {cameraUploads > 0 && (
+                <p role="status" className="mt-2 text-sm text-muted">
+                  Uploading {cameraUploads} photo{cameraUploads === 1 ? '' : 's'}…
+                </p>
               )}
             </div>
 
