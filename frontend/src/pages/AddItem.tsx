@@ -179,7 +179,8 @@ export default function AddItem() {
             Quick capture
           </h3>
           <p className="mt-1 text-sm text-muted">
-            Scan a barcode or take photos first. Identify with AI can then fill in the details below.
+            Scan a barcode and take photos; photos are added when you save. Identify with AI
+            asks for its own photo and fills in the details below.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
