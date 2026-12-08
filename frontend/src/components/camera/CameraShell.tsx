@@ -3,7 +3,7 @@ import { XMarkIcon } from '@heroicons/react/24/outline';
 
 import TorchButton from '../TorchButton';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
-import { roundButton } from './styles';
+import { roundButton, roundButtonThemed } from './styles';
 
 export interface CameraShellProps {
   title: string;
@@ -17,6 +17,9 @@ export interface CameraShellProps {
   overlay?: ReactNode;
   /** The viewfinder layer. */
   children: ReactNode;
+  /** Use the page's Day / Night colours in the top bar, for the "Camera
+   *  access is off" screen, which follows the theme. */
+  themed?: boolean;
 }
 
 /**
@@ -31,6 +34,7 @@ export default function CameraShell({
   footer,
   overlay,
   children,
+  themed = false,
 }: CameraShellProps) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -52,20 +56,29 @@ export default function CameraShell({
         tabIndex={-1}
         className="relative h-full w-full overflow-hidden bg-black text-white focus:outline-none win:h-[min(80dvh,720px)] win:max-w-lg win:rounded-2xl win:shadow-2xl"
       >
-        <div className="absolute inset-0">{children}</div>
-
-        <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-black/60 to-transparent px-3.5 pb-6 pt-3">
+        {/* Top bar first in the DOM so focus starts on Close. */}
+        <div
+          className={`absolute inset-x-0 top-0 z-20 flex items-center justify-between px-3.5 pt-3 ${
+            themed
+              ? 'bg-surface pb-3'
+              : 'bg-gradient-to-b from-black/60 to-transparent pb-6'
+          }`}
+        >
           <button
             type="button"
             aria-label="Close"
             onClick={onRequestClose}
-            className={roundButton}
+            className={themed ? roundButtonThemed : roundButton}
           >
             <XMarkIcon className="h-5 w-5" />
           </button>
           <h2
             id={titleId}
-            className="text-[15px] font-semibold [text-shadow:0_1px_3px_rgba(0,0,0,.6)]"
+            className={
+              themed
+                ? 'text-[15px] font-semibold text-fg'
+                : 'text-[15px] font-semibold text-white [text-shadow:0_1px_3px_rgba(0,0,0,.6)]'
+            }
           >
             {title}
           </h2>
@@ -75,6 +88,8 @@ export default function CameraShell({
             <span className="h-10 w-10" aria-hidden="true" />
           )}
         </div>
+
+        <div className="absolute inset-0">{children}</div>
 
         {footer && (
           <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-b from-transparent to-black/70 to-45% px-4 pt-8 pb-[max(1.5rem,env(safe-area-inset-bottom))]">

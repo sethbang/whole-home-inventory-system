@@ -1,9 +1,15 @@
 import { useRef, useState, useCallback, useEffect } from 'react';
-import { XMarkIcon, QrCodeIcon } from '@heroicons/react/24/outline';
+import { CheckIcon } from '@heroicons/react/24/solid';
 import { BrowserMultiFormatReader, Result } from '@zxing/library';
 
-import TorchButton from './TorchButton';
+import CameraShell from './camera/CameraShell';
+import CameraBlocked from './camera/CameraBlocked';
 import { useTorch } from '../hooks/useTorch';
+import {
+  currentCameraEnv,
+  describeCameraError,
+  type CameraErrorInfo,
+} from '../lib/cameraErrors';
 
 interface BarcodeScannerProps {
   onBarcodeScan: (result: string) => void;
@@ -13,14 +19,20 @@ interface BarcodeScannerProps {
 // How long to ignore results after a successful scan, so one code held in
 // front of the camera isn't reported over and over.
 const SCAN_PAUSE_MS = 2000;
-// How long "Code scanned!" shows before the scanner closes itself.
+// How long the success state shows before the scanner closes itself.
 const CLOSE_AFTER_SCAN_MS = 900;
+
+// Frame corner brackets. Raw colours: the camera chrome is always dark.
+const corner = 'absolute h-[26px] w-[26px] border-[3.5px]';
 
 export default function BarcodeScanner({ onBarcodeScan, onClose }: BarcodeScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isScanning, setIsScanning] = useState(true);
+  const [blocked, setBlocked] = useState<CameraErrorInfo | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [scanned, setScanned] = useState<string | null>(null);
+  // Bumped by "Try again" to ask for the camera once more.
+  const [retryKey, setRetryKey] = useState(0);
   const readerRef = useRef<BrowserMultiFormatReader | null>(null);
   // Keep the stream in a ref so stopCamera has stable identity and the
   // unmount cleanup isn't recreated every time `stream` state changes.
@@ -61,9 +73,10 @@ export default function BarcodeScanner({ onBarcodeScan, onClose }: BarcodeScanne
     }
   }, []);
 
-  // Open the camera once per mount. A stream that arrives after the
-  // scanner closed (e.g. while the permission prompt was up) is stopped
-  // right away instead of leaking with the camera light on.
+  // Open the camera once per mount, and again on "Try again". A stream
+  // that arrives after the scanner closed (e.g. while the permission
+  // prompt was up) is stopped right away instead of leaking with the
+  // camera light on.
   useEffect(() => {
     let active = true;
     (async () => {
@@ -77,19 +90,15 @@ export default function BarcodeScanner({ onBarcodeScan, onClose }: BarcodeScanne
         }
         streamRef.current = mediaStream;
         setStream(mediaStream);
-      } catch {
-        if (active) {
-          setError(
-            'Unable to access camera. Please make sure you have granted camera permissions.',
-          );
-        }
+      } catch (err) {
+        if (active) setBlocked(describeCameraError(err, currentCameraEnv()));
       }
     })();
     return () => {
       active = false;
       stopCamera();
     };
-  }, [stopCamera]);
+  }, [stopCamera, retryKey]);
 
   // One reader per stream, fed our own stream (decodeFromVideoDevice would
   // open a second camera stream). Pausing after a scan only ignores
@@ -106,14 +115,15 @@ export default function BarcodeScanner({ onBarcodeScan, onClose }: BarcodeScanne
         if (text === lastScannedRef.current) return;
         lastScannedRef.current = text;
         onBarcodeScanRef.current(text);
+        navigator.vibrate?.(60);
         pausedRef.current = true;
-        setIsScanning(false);
+        setScanned(text);
         pauseTimerRef.current = setTimeout(() => {
           pausedRef.current = false;
           pauseTimerRef.current = null;
-          setIsScanning(true);
+          setScanned(null);
         }, SCAN_PAUSE_MS);
-        // Let "Code scanned!" register, then get out of the way.
+        // Let the success state register, then get out of the way.
         if (!closeTimerRef.current) {
           closeTimerRef.current = setTimeout(() => {
             closeTimerRef.current = null;
@@ -124,63 +134,105 @@ export default function BarcodeScanner({ onBarcodeScan, onClose }: BarcodeScanne
       .catch((err: unknown) => {
         if (readerRef.current !== reader) return; // closed meanwhile
         console.error('Error initializing barcode reader:', err);
-        setError('Failed to initialize barcode scanner.');
+        setFailed('Failed to initialize barcode scanner.');
       });
   }, [stream]);
 
+  const close = () => {
+    stopCamera();
+    onClose();
+  };
+
+  const retry = () => {
+    setBlocked(null);
+    setRetryKey((k) => k + 1);
+  };
+
+  const ok = scanned !== null;
+
   return (
-    <div className="fixed inset-0 bg-overlay bg-opacity-75 z-50 flex items-center justify-center p-4">
-      <div className="bg-surface-raised rounded-lg shadow-xl max-w-lg w-full overflow-hidden">
-        <div className="p-4 flex justify-between items-center border-b">
-          <h3 className="text-lg font-medium">Scan Barcode</h3>
-          <button
-            type="button"
-            onClick={() => {
-              stopCamera();
-              onClose();
-            }}
-            aria-label="Close scanner"
-            className="text-subtle hover:text-subtle"
-          >
-            <XMarkIcon className="h-6 w-6" />
-          </button>
-        </div>
-
-        <div className="relative aspect-[4/3] bg-overlay">
-          {error ? (
-            <div className="absolute inset-0 flex items-center justify-center text-white text-center p-4">
-              {error}
-            </div>
-          ) : (
-            <>
-              <video
-                ref={videoRef}
-                autoPlay
-                playsInline
-                className="absolute inset-0 w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 flex items-center justify-center">
-                <div className="w-64 h-64 border-2 border-white/50 rounded-lg"></div>
+    <CameraShell
+      title="Scan barcode"
+      onRequestClose={close}
+      torch={torch}
+      themed={blocked !== null}
+      footer={
+        blocked ? undefined : (
+          <div className="flex justify-center">
+            {ok ? (
+              <div
+                role="status"
+                className="flex max-w-full items-center gap-2.5 rounded-2xl border border-green-400/45 bg-gray-900/90 px-3.5 py-2.5"
+              >
+                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-success">
+                  <CheckIcon className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <small className="block text-xs text-gray-300">Code scanned</small>
+                  <code className="block truncate font-mono text-[15px] font-semibold tracking-wide">
+                    {scanned}
+                  </code>
+                </span>
               </div>
-              {!isScanning && (
-                <div className="absolute bottom-4 left-0 right-0 mx-auto text-center">
-                  <div className="bg-success text-white px-4 py-2 rounded-full inline-flex items-center">
-                    <QrCodeIcon className="h-5 w-5 mr-2" />
-                    Code Scanned!
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-
-        <div className="p-4 flex items-center justify-center gap-3">
-          <p className="text-sm text-muted">
-            Hold the barcode inside the frame.
-          </p>
-          {torch.supported && <TorchButton on={torch.on} onToggle={torch.toggle} />}
-        </div>
-      </div>
-    </div>
+            ) : (
+              <p
+                role="status"
+                className="rounded-full border border-white/10 bg-gray-900/70 px-3.5 py-1.5 text-[13px]"
+              >
+                {failed ?? 'Line up the barcode inside the frame'}
+              </p>
+            )}
+          </div>
+        )
+      }
+    >
+      {blocked ? (
+        <CameraBlocked
+          message={blocked.message}
+          steps={blocked.steps}
+          onRetry={retry}
+        />
+      ) : (
+        <>
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+          {/* Guidance only: decoding still reads the whole picture. */}
+          <div
+            aria-hidden="true"
+            className={`absolute left-1/2 top-[44%] h-32 w-[236px] -translate-x-1/2 -translate-y-1/2 rounded-[14px] ${
+              ok
+                ? 'shadow-[0_0_0_999px_rgba(0,0,0,.6),inset_0_0_0_2px_rgba(74,222,128,.55)]'
+                : 'shadow-[0_0_0_999px_rgba(0,0,0,.48)]'
+            }`}
+          >
+            {[
+              'left-[-2px] top-[-2px] rounded-tl-[14px] border-b-0 border-r-0',
+              'right-[-2px] top-[-2px] rounded-tr-[14px] border-b-0 border-l-0',
+              'bottom-[-2px] left-[-2px] rounded-bl-[14px] border-r-0 border-t-0',
+              'bottom-[-2px] right-[-2px] rounded-br-[14px] border-l-0 border-t-0',
+            ].map((pos) => (
+              <i
+                key={pos}
+                className={`${corner} ${pos} ${ok ? 'border-green-400' : 'border-white'}`}
+              />
+            ))}
+            {ok ? (
+              <span className="absolute inset-0 grid place-items-center">
+                <span className="grid h-[52px] w-[52px] place-items-center rounded-full bg-success shadow-[0_0_0_6px_rgba(22,163,74,.3)]">
+                  <CheckIcon className="h-7 w-7" />
+                </span>
+              </span>
+            ) : (
+              <span className="absolute inset-x-2.5 top-1/2 h-0.5 bg-primary-accent shadow-[0_0_10px_2px_rgba(14,165,233,.7)] motion-safe:animate-[scan-sweep_2.2s_ease-in-out_infinite]" />
+            )}
+          </div>
+        </>
+      )}
+    </CameraShell>
   );
 }

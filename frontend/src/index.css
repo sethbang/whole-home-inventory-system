@@ -177,3 +177,14 @@ textarea::placeholder {
   color: var(--color-subtle);
   opacity: 1;
 }
+
+/* Barcode scanner: the line that sweeps the frame (motion-safe only). */
+@keyframes scan-sweep {
+  0%,
+  100% {
+    top: 14%;
+  }
+  50% {
+    top: 86%;
+  }
+}

@@ -119,4 +119,36 @@ describe('CameraShell', () => {
     fireEvent.click(screen.getByTestId('camera-backdrop'));
     expect(onRequestClose).toHaveBeenCalledTimes(1);
   });
+
+  it('puts the top bar first, so focus starts on Close', () => {
+    render(
+      <CameraShell
+        title="Take photos"
+        onRequestClose={() => {}}
+        torch={noTorch}
+      >
+        <button type="button">Try again</button>
+      </CameraShell>,
+    );
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Close' }),
+    );
+  });
+
+  it('follows the page theme in the top bar when asked', () => {
+    const { rerender } = render(<Shell />);
+    expect(screen.getByRole('heading')).toHaveClass('text-white');
+    rerender(
+      <CameraShell
+        title="Scan barcode"
+        onRequestClose={() => {}}
+        torch={noTorch}
+        themed
+      >
+        <div />
+      </CameraShell>,
+    );
+    expect(screen.getByRole('heading')).toHaveClass('text-fg');
+    expect(screen.getByRole('heading')).not.toHaveClass('text-white');
+  });
 });
