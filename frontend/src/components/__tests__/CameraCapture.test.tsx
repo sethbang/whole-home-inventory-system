@@ -1,4 +1,4 @@
-import { act, render } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 
 import CameraCapture from '../CameraCapture';
 
@@ -85,5 +85,7 @@ describe('CameraCapture', () => {
     });
 
     expect(play.mock.calls.length).toBeLessThanOrEqual(50);
+    // and says so instead of leaving a black preview.
+    expect(screen.getByText(/couldn't start the camera preview/i)).toBeInTheDocument();
   });
 });

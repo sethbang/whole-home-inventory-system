@@ -47,7 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Closing the camera or scanner releases the camera.** A stream that
   arrived after the dialog closed (for example while the permission prompt
   was open) stayed on with the camera light lit. The photo dialog's
-  playback retry is now bounded and stops when the dialog closes.
+  playback retry is now bounded, stops when the dialog closes, and shows a
+  message if the preview never starts.
 - **Unsaved edits on an item survive a refresh of its data.** Uploading or
   deleting a photo, saving marketplace fields or refreshing the price
   refetches the item; that refetch used to reset the whole form. Fields you

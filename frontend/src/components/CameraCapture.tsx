@@ -89,8 +89,13 @@ export default function CameraCapture({ onCapture, onClose }: CameraCaptureProps
         if (!isActive()) return;
         attempts += 1;
         const retry = () => {
-          if (attempts < MAX_PLAY_ATTEMPTS && isActive()) {
+          if (!isActive()) return;
+          if (attempts < MAX_PLAY_ATTEMPTS) {
             retryTimerRef.current = setTimeout(waitForVideo, PLAY_RETRY_MS);
+          } else {
+            setError(
+              "Couldn't start the camera preview. Close this dialog and try again.",
+            );
           }
         };
         if (videoRef.current) {
