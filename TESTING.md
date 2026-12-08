@@ -59,11 +59,13 @@ pytest -v                                           # verbose
 pytest -k "pricing"                                 # filter by name
 ```
 
-Run against Postgres (the CI matrix subset that doesn't depend on provider mocks):
+Run against Postgres (the full suite passes there too, as in the CI matrix):
 
 ```bash
 TEST_DATABASE_URL=postgresql+psycopg://whis:whis@localhost:5432/whis pytest
 ```
+
+> **Use a throwaway database.** The suite runs `DROP SCHEMA public CASCADE` on the database at `TEST_DATABASE_URL` before migrating it, so never point it at a database whose contents you want to keep.
 
 ### How the fixtures work
 
