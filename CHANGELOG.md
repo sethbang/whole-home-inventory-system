@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Backend: `greenlet` is now an explicit dependency.**
+  `opentelemetry-instrumentation-sqlalchemy` 0.67b1, which the `<1` range
+  now resolves to, imports SQLAlchemy's asyncio module. That module needs
+  `greenlet`, which SQLAlchemy 2.1 no longer installs. Without it, fresh
+  installs and image rebuilds failed in `SQLAlchemyInstrumentor` when
+  telemetry was enabled.
+- **`fastapi` pinned to `==0.165.2`.** 0.165.2 emits `format: binary` for
+  upload fields in the OpenAPI schema. `openapi.d.ts` is regenerated to
+  match, with doc-comment changes only. The exact pin keeps the committed
+  contract file stable, and Dependabot proposes future bumps.
+- **Caddy (NAS frontend) image runs `apk upgrade`.** This picks up Alpine
+  fixes for busybox and openssl (CVE-2026-140044, CVE-2026-107494,
+  CVE-2026-124709) that the `caddy:2-alpine` tag hasn't been rebuilt with
+  yet. It mirrors the backend image's `apt-get upgrade`. CI always rebuilds
+  that stage so the Trivy gate sees current packages.
+
 ### Changed
 
 - **Password hashing uses `bcrypt` directly; `passlib` removed**: passlib

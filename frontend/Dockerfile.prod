@@ -18,6 +18,11 @@ RUN npm run build
 # Stage 2 — Caddy serves the SPA and reverse-proxies /api + /uploads.
 FROM caddy:2-alpine AS runtime
 
+# `apk upgrade` pulls Alpine security fixes (e.g. busybox, openssl) that land
+# before the caddy:2-alpine tag is rebuilt, so the Trivy gate doesn't fail on
+# base-image lag. Mirrors the `apt-get upgrade` in backend/Dockerfile.
+RUN apk upgrade --no-cache
+
 COPY --from=build /app/dist /srv/frontend
 COPY Caddyfile /etc/caddy/Caddyfile
 
