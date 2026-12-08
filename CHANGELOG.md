@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The camera and scanner no longer submit the item form.** Their buttons
+  had no `type`, so inside the form "Take Photo" saved a filled-in item
+  straight away (without the photo), and closing the camera on the edit
+  page saved the item and returned to the dashboard. A lint rule now
+  requires every `<button>` to declare its type.
+- **Add Item has a real photo camera.** "Camera" opened the barcode
+  scanner. Take Photo now opens the photo camera; Scan Barcode only scans.
+- **The scanner closes itself after a scan.** It shows "Code scanned!"
+  for about a second, then closes. The barcode is filled in at once and
+  the lookup result ("already in your inventory" or "not in your
+  inventory yet") stays visible after it closes.
+- **Photos waiting to upload are shown.** Photos taken or chosen on Add
+  Item appear as thumbnails with a remove button until you save, and
+  choosing photos from the library adds to camera shots instead of
+  replacing them. If any fail to upload after the item is saved, the item
+  page says how many.
+- **The rear-camera preview is no longer mirrored**, so text in the shot
+  reads the right way round.
+
+### Added
+
+- **Flashlight button** in the photo camera and the scanner, shown only
+  when the browser reports the camera can control it (Chrome on Android;
+  some iPhones on recent iOS).
+
+### Changed
+
+- **Add Item starts with a Quick capture section** (Scan Barcode, Take
+  Photo, Choose photos, Identify with AI) above the item fields. The edit
+  page's camera button is labelled "Take Photo" and shown on every screen
+  size, not only on phones.
+
 ## [3.3.3] - 2026-12-08
 
 **Upgrade note:** rebuild both images (`./bin/whis up --build` or
