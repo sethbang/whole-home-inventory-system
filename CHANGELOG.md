@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.4] - 2026-12-08
+
+**Upgrade note:** rebuild both images (`./bin/whis up --build` or
+`docker compose up -d --build`; NAS: `./bin/whis nas up --build`). The
+fixes are all in the frontend; the backend only reports the new version
+number. No database migration and no new settings.
+
 ### Fixed
 
 - **The camera and scanner no longer submit the item form.** Their buttons
