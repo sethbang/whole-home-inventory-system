@@ -8,15 +8,22 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     TypeDecorator,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import expression
 
 from app.database import Base
 from app.utctime import utcnow
+
+# Migration 20260422_0003 stores JSON columns as JSONB on Postgres (indexable,
+# binary). Plain JSON everywhere else. Declaring the variant keeps the models
+# in line with the migrated schema (checked by tests/test_schema_drift.py).
+JSONVariant = JSON().with_variant(JSONB(), "postgresql")
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +108,7 @@ class Item(Base):
     current_value = Column(Float)
     warranty_expiration = Column(DateTime)
     notes = Column(String)
-    custom_fields = Column(JSON)
+    custom_fields = Column(JSONVariant)
     created_at = Column(DateTime, default=utcnow)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
@@ -176,7 +183,7 @@ class PriceCache(Base):
 
     identity_hash = Column(String(64), primary_key=True)
     provider = Column(String(32), primary_key=True)
-    payload = Column(JSON, nullable=False)
+    payload = Column(JSONVariant, nullable=False)
     created_at = Column(DateTime, default=utcnow, nullable=False)
     expires_at = Column(DateTime, nullable=False, index=True)
 
@@ -230,12 +237,24 @@ class LLMUsage(Base):
     """
 
     __tablename__ = "llm_usage"
+    # Mirrors migration 20260422_0006. The unique index is what lets the
+    # budget guard's insert race raise IntegrityError and retry as an
+    # UPDATE; it also serves user_id lookups (leading column).
+    __table_args__ = (
+        Index(
+            "ix_llm_usage_user_date_feature",
+            "user_id",
+            "usage_date",
+            "feature",
+            unique=True,
+        ),
+    )
 
     id = Column(UUID, primary_key=True, default=uuid.uuid4)
-    user_id = Column(UUID, ForeignKey("users.id"), nullable=False, index=True)
+    user_id = Column(UUID, ForeignKey("users.id"), nullable=False)
     # Floor to the UTC calendar day. The service layer computes this
     # once per request so the upsert key is deterministic.
-    usage_date = Column(DateTime, nullable=False, index=True)
+    usage_date = Column(DateTime, nullable=False)
     # 'vision' | 'pricing'. Not an enum — we want to extend without
     # a migration when v3.2 adds a new feature.
     feature = Column(String(32), nullable=False)

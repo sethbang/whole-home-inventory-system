@@ -153,3 +153,24 @@ def uninstall_postgres_fts(conn: Connection) -> None:
     conn.exec_driver_sql("DROP FUNCTION IF EXISTS items_search_tsv_update()")
     conn.exec_driver_sql("DROP INDEX IF EXISTS ix_items_search_tsv")
     conn.exec_driver_sql("ALTER TABLE items DROP COLUMN IF EXISTS search_tsv")
+
+
+# Dialect-specific objects that migrations create outside the SQLAlchemy
+# models. Autogenerate (``alembic check`` / ``compare_metadata``) must ignore
+# them, or it would report them as drift: the FTS virtual/shadow tables and
+# tsvector column, plus the Postgres-only JSONB GIN index from migration
+# 20260422_0003.
+_FTS_TABLE_PREFIX = "items_fts"
+_FTS_COLUMNS = {"search_tsv"}
+_FTS_INDEXES = {"ix_items_search_tsv", "ix_items_custom_fields_gin"}
+
+
+def alembic_include_object(obj, name, type_, reflected, compare_to) -> bool:
+    """``include_object`` hook for Alembic autogenerate that skips FTS objects."""
+    if type_ == "table":
+        return not (name and name.startswith(_FTS_TABLE_PREFIX))
+    if type_ == "column":
+        return name not in _FTS_COLUMNS
+    if type_ == "index":
+        return name not in _FTS_INDEXES
+    return True

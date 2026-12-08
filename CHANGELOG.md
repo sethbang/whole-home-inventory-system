@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Tests run against the migrated schema.** The pytest session schema is
+  now built with `alembic upgrade head` (SQLite and Postgres) instead of
+  `Base.metadata.create_all()`. `alembic/env.py` accepts an injected
+  connection for this.
+- **New drift guard.** `tests/test_schema_drift.py` compares the models with
+  the migrated schema on every CI database leg, so a model change without a
+  matching migration fails the build. It also asserts the `llm_usage` unique
+  index that the LLM budget guard's race handling depends on.
+
+### Fixed
+
+- **Models now match the migrations.** `LLMUsage` declares the unique
+  `ix_llm_usage_user_date_feature` index from migration 0006, instead of
+  per-column indexes that no migration created. `items.custom_fields` and
+  `price_cache.payload` are declared as JSONB on Postgres, matching
+  migration 0003. No database change: the migrations already did this.
+- `alembic.ini` uses `path_separator` (Alembic 1.16+), silencing a
+  deprecation warning.
+
 ## [3.3.2] - 2026-12-08
 
 **Upgrade note:** rebuild the backend image (`./bin/whis up --build`
