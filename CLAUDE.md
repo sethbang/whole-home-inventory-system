@@ -21,8 +21,8 @@ alembic downgrade -1                          # revert last
 python create_dev_user.py                     # seed dev user (only useful when BYPASS_AUTH=false)
 python scripts/test_venice_image.py           # smoke test the Venice.ai image-gen endpoint (writes one JPG)
 SEED_USER=<u> python scripts/seed_items.py    # seed dev DB with 12 curated items + Venice.ai-generated photos
-pytest                                        # run tests (420 tests, all passing on SQLite)
-TEST_DATABASE_URL=postgresql+psycopg://... pytest  # run against Postgres (subset — LLM/pricing tests are mock-heavy and SQLite-only)
+pytest                                        # run tests (435 tests, all passing on SQLite + Postgres)
+TEST_DATABASE_URL=postgresql+psycopg://... pytest  # run against Postgres — THROWAWAY DB ONLY: the suite drops and recreates the `public` schema
 pytest tests/test_items.py::test_item_crud_round_trip  # single test
 pytest --cov=app tests/                       # with coverage
 ```
@@ -93,7 +93,7 @@ Browser (HTTPS :5173) → Vite dev server → proxies `/api` and `/uploads` to `
 - `security.py` — JWT via **PyJWT** (swapped from unmaintained `python-jose` in 2.0.0). All bypass/secret logic is driven by `settings.BYPASS_AUTH` / `settings.SECRET_KEY`. `DEV_USER` and `DEV_USER_ID` still exist for the bypass path.
 - `routers/` — one file per resource: `auth`, `items`, `images`, `analytics`, `backups`, `ebay`, `facebook`, `jobs` (v3.0), `vision` + `pricing` (v3.1). Routers are thin — they delegate to `services/` for business logic and ownership enforcement. Upload validation in `images.py` uses Pillow magic-byte verification + `settings.MAX_UPLOAD_BYTES` + `settings.MAX_IMAGE_DIMENSION`. Per-route rate limits via `slowapi` are declared at the router / decorator level.
 - `jobs/` — v3.0 ARQ job queue scaffold. `client.py` builds/caches the pool (returns None when `REDIS_URL` is unset so enqueuers fall back to synchronous execution). `worker.py` exports `WorkerSettings` for `arq app.jobs.worker.WorkerSettings`. `tasks/` hosts the task coroutines: `backups.py`, `images.py`, `vision.py` (v3.1), `pricing.py` (v3.1).
-- `fts.py` — v3.0 full-text search DDL + helpers. Shared between the Alembic migration (`20260422_0004_items_fts.py`) and the test conftest so tests exercise the real FTS path without re-running migrations per session.
+- `fts.py` — v3.0 full-text search DDL + helpers. Used by the Alembic migration (`20260422_0004_items_fts.py`); also hosts `alembic_include_object`, the autogenerate filter that skips FTS and other dialect-only objects.
 - `llm/` — v3.1 shared LLM layer. `openai_compatible.py` is the sole HTTP client for OpenRouter / Venice.ai / LocalAI / Ollama. `prompts.py` carries the versioned system prompts. `budget.py` is the daily-cost cap guard.
 - `schemas_llm.py` — v3.1 Pydantic models for VisionSuggestion, VisionResult, PriceSource, PriceEstimate, PriceEstimateEnvelope. `model_json_schema()` output is handed directly to OpenRouter's `response_format: json_schema` strict mode.
 - `vision/` — VisionService orchestrates image → LLM → structured suggestion.
@@ -102,7 +102,7 @@ Browser (HTTPS :5173) → Vite dev server → proxies `/api` and `/uploads` to `
 - `ebay/`, `facebook/` — marketplace subpackages with their own `schemas.py`, `category_mapping.py`, and `formatter.py`. Both are assist-only: eBay emits CSV, Facebook emits copy-paste blocks + Meta Commerce catalog CSV (Meta has no public listing API for individual sellers).
 - `alembic/versions/` — migrations. `20260420_0001_baseline.py` is idempotent (checks existing tables/indexes), safe against both fresh DBs and DBs previously bootstrapped via `create_all()`. Later migrations (v2.2 pricing columns, v3.0 Postgres compat, items FTS, image thumbnails) stack on top and use `op.get_bind().dialect.name` for dialect branching where needed.
 - `scripts/bootstrap.py` — runtime startup script (invoked by the Dockerfile CMD before uvicorn). Asserts the shared `certs/` volume is populated, clears any unknown Alembic revision stamp (e.g., the pre-2.0.0 `cafb3d2c47a1`), then runs `alembic upgrade head`.
-- `tests/` — pytest suite with `conftest.py` that honors `TEST_DATABASE_URL` (defaults to in-memory SQLite + StaticPool). 420 tests on SQLite (v3.1: adds coverage for the LLM client, budget guard, schemas_llm, vision service/router, pricing normalizer/cache/aggregator, and both providers + the pricing service/router; v3.2 adds the LLM-config service/router + capabilities). Postgres matrix runs the subset that doesn't rely on provider mocks.
+- `tests/` — pytest suite with `conftest.py` that honors `TEST_DATABASE_URL` (defaults to in-memory SQLite + StaticPool) and builds the session schema with `alembic upgrade head` (via `env.py`'s injected-connection path), not `create_all()`. `test_schema_drift.py` compares the models against that migrated schema on every dialect CI runs, so a model change without a matching migration fails the suite. 435 tests on SQLite (v3.1: adds coverage for the LLM client, budget guard, schemas_llm, vision service/router, pricing normalizer/cache/aggregator, and both providers + the pricing service/router; v3.2 adds the LLM-config service/router + capabilities). The full suite also passes on Postgres.
 - Upload dir is `settings.UPLOAD_DIR` (default `./uploads`, overridden to `/app/backend/uploads` in compose).
 
 ### Frontend layout (`frontend/src/`)

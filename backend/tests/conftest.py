@@ -12,6 +12,7 @@ Test env:
 from __future__ import annotations
 
 import os
+import warnings
 
 _TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "sqlite:///:memory:")
 
@@ -31,18 +32,46 @@ os.environ["UPLOAD_DIR"] = _upload_tmp
 os.environ["BACKUP_DIR"] = _backup_tmp
 
 import pytest  # noqa: E402
+from alembic.config import Config as AlembicConfig  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
+from alembic import command as alembic_command  # noqa: E402
 from app import database, models, security  # noqa: E402
-from app.fts import install_postgres_fts, install_sqlite_fts  # noqa: E402
 from app.main import app  # noqa: E402
 
 
 def _is_sqlite() -> bool:
     return _TEST_DATABASE_URL.startswith("sqlite")
+
+
+_BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _reset_database(eng) -> None:
+    """Start from an empty database (matters for a reused Postgres)."""
+    if _is_sqlite():
+        return  # :memory: starts empty
+    with eng.begin() as conn:
+        conn.exec_driver_sql("DROP SCHEMA public CASCADE")
+        conn.exec_driver_sql("CREATE SCHEMA public")
+
+
+def _migrate_to_head(eng) -> None:
+    cfg = AlembicConfig(os.path.join(_BACKEND_DIR, "alembic.ini"))
+    cfg.set_main_option("script_location", os.path.join(_BACKEND_DIR, "alembic"))
+    with eng.begin() as conn, warnings.catch_warnings():
+        # Migration 20260422_0007 rebuilds price_cache in SQLite batch mode
+        # with a new composite PK; SQLAlchemy notes the PK change while
+        # reflecting the temp table. Expected, and the migration is already
+        # applied in the field, so silence just this message.
+        warnings.filterwarnings(
+            "ignore", message=r"Table '_alembic_tmp_price_cache' specifies"
+        )
+        cfg.attributes["connection"] = conn
+        alembic_command.upgrade(cfg, "head")
 
 
 @pytest.fixture(scope="session")
@@ -60,19 +89,12 @@ def engine():
         # Server-backed dialect (Postgres in CI). pool_pre_ping catches
         # connections the server has dropped underneath us.
         eng = create_engine(_TEST_DATABASE_URL, pool_pre_ping=True)
-    # drop_all then create_all so re-runs against a shared Postgres
-    # instance start clean. On SQLite's :memory: the drop is a no-op.
-    models.Base.metadata.drop_all(bind=eng)
-    models.Base.metadata.create_all(bind=eng)
-    # create_all() doesn't build the FTS scaffolding (virtual tables +
-    # triggers on SQLite, tsvector column + GIN + trigger on Postgres)
-    # — that's Alembic migration territory. Layer it on top so tests
-    # exercise the real FTS code path in ItemService.list().
-    with eng.begin() as conn:
-        if _is_sqlite():
-            install_sqlite_fts(conn)
-        elif _TEST_DATABASE_URL.startswith("postgresql"):
-            install_postgres_fts(conn)
+    # Build the schema the way production does: ``alembic upgrade head``.
+    # This keeps tests honest about migration-only objects (the llm_usage
+    # unique index, FTS tables/triggers, DB-level cascades) and lets
+    # test_schema_drift.py compare the models against the real schema.
+    _reset_database(eng)
+    _migrate_to_head(eng)
     return eng
 
 
