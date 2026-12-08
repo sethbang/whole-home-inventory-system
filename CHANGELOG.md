@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.3.3] - 2026-12-08
+
+**Upgrade note:** rebuild both images (`./bin/whis up --build` or
+`docker compose up -d --build`; NAS: `./bin/whis nas up --build`). No
+database migration and no new settings.
+
+**Behaviour changes to know about:**
+
+- Restore checks every item before deleting anything. A backup containing an
+  item the database can't store now returns **400** and changes nothing,
+  where it used to delete everything and partially restore.
+- Import (CSV/JSON) rejects rows without a name and prices that aren't
+  numbers (for example `$499`); those rows are listed in `errors` and the
+  rest import.
+- The dashboard's "Delete All" button is now **"Delete N Shown"**. It always
+  deleted only the items on the current page; the label now says so.
+- Without the ARQ worker, restore generates thumbnails inline, so large
+  restores take longer to return.
+
+### Security
+
+- **Logout clears the previous user's data.** The in-memory query cache and
+  the service worker's offline API cache (`api-cache`) are cleared on logout
+  and on every successful login, so the next person on a shared device
+  can't see the previous user's inventory.
+  Affects anyone who shares a device or browser between accounts.
+
 ### Fixed
 
 - **Backups now keep every item field.** Backups include barcode, the
@@ -61,13 +88,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deleted the items on the current page of the current search, while the
   button and confirmations said ALL. It is now "Delete N Shown", and the
   dialog states how many other items are kept.
-- **Logout clears the previous user's data.** The in-memory query cache and
-  the service worker's offline API cache (`api-cache`) are cleared on logout
-  and on every successful login, so the next person on a shared device
-  can't see the previous user's inventory.
 - **The image delete button works on touch screens.** It only appeared on
   hover, which phones don't have; it is now always visible on touch devices
   and shows on keyboard focus on desktop.
+- **Models now match the migrations.** `LLMUsage` declares the unique
+  `ix_llm_usage_user_date_feature` index from migration 0006, instead of
+  per-column indexes that no migration created. `items.custom_fields` and
+  `price_cache.payload` are declared as JSONB on Postgres, matching
+  migration 0003. No database change: the migrations already did this.
+- `alembic.ini` uses `path_separator` (Alembic 1.16+), silencing a
+  deprecation warning.
 
 ### Changed
 
@@ -79,16 +109,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the migrated schema on every CI database leg, so a model change without a
   matching migration fails the build. It also asserts the `llm_usage` unique
   index that the LLM budget guard's race handling depends on.
-
-### Fixed
-
-- **Models now match the migrations.** `LLMUsage` declares the unique
-  `ix_llm_usage_user_date_feature` index from migration 0006, instead of
-  per-column indexes that no migration created. `items.custom_fields` and
-  `price_cache.payload` are declared as JSONB on Postgres, matching
-  migration 0003. No database change: the migrations already did this.
-- `alembic.ini` uses `path_separator` (Alembic 1.16+), silencing a
-  deprecation warning.
 
 ## [3.3.2] - 2026-12-08
 
