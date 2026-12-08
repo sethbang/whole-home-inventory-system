@@ -75,4 +75,4 @@ openai>=3.57.0,<4
 # pyjwt[crypto], but pinned explicitly so pip-audit sees it directly
 # and the dependency stays load-bearing-visible if pyjwt's extras change.
 # 50.0.0+ resolves PYSEC-2026-3552/-3553/-3554 and GHSA-537c-gmf6-5ccf.
-cryptography>=50,<51
+cryptography>=50,<52
