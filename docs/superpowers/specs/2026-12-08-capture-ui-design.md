@@ -38,9 +38,14 @@ The mockup is the visual reference: screens A1 to A4.
   - The flashlight toggle only appears when the camera supports it. It is
     yellow and filled when on, and has `aria-pressed`.
   - Controls sit on dark gradients, so they stay readable over any scene.
-  - Edge to edge on iPhone: add `viewport-fit=cover` to the viewport meta,
-    and pad the controls with `env(safe-area-inset-*)` so they stay clear
-    of the notch and the home bar.
+  - The shell is `fixed inset-0`, which needs no viewport change.
+    `viewport-fit=cover` is left out of this PR because it is site-wide: it
+    would push every page's header under the notch. Without it the iPhone
+    status bar stays opaque above the camera; the phone check confirms this
+    looks right. The bottom controls still pad with
+    `env(safe-area-inset-bottom)`, which is 0 today and protects us if
+    cover is ever turned on.
+  - The controls must stay reachable in landscape too.
 - **Scanner.**
   - A wide frame with corner brackets, and everything outside it dimmed.
   - A sweeping line, which stays still when `prefers-reduced-motion` is set.
@@ -55,10 +60,21 @@ The mockup is the visual reference: screens A1 to A4.
   - Each photo flashes the screen briefly and drops into a thumbnail strip
     above the shutter. Each thumbnail has a × to remove it.
   - A photo count sits on the left.
+  - **What you see is what you get.** The full-screen preview uses
+    `object-cover`, so on a tall phone it crops the sides of the camera
+    frame. Today `handleCapture` saves the whole frame (`videoWidth` by
+    `videoHeight`). The capture will crop to the region the preview shows,
+    so the saved photo matches what was framed.
+  - The strip revokes its thumbnail object URLs, as `PendingPhotos` does.
   - Done hands back every kept photo at once. The camera's callback changes
     from `onCapture(file)` per photo to `onDone(files)`:
     - Add Item adds the photos to its pending photos.
-    - The edit page uploads them.
+    - The edit page uploads them. The image upload route has no rate limit
+      (`rate_limit.py` has no default limits, and `routers/images.py` has
+      no decorator), so parallel uploads are fine. If any fail, the edit
+      page says how many ("2 of 5 photos didn't upload"), as Add Item does.
+      It replaces today's single "Failed to upload image" message, which
+      would be overwritten by each failure.
 - **"No camera access" screen.** It replaces the current error text inside
   the dialog:
   - It keeps the existing device-specific steps (iPhone app, Chrome on iOS,
@@ -101,8 +117,11 @@ These would count as failures even if everything else works:
 ## My calls (correct any of these)
 
 - **× with photos taken.** If the strip has photos, × asks "Discard 2
-  photos?" with Discard and Keep shooting. With no photos, × just closes.
-  Done is the only way to keep photos.
+  photos?" with Discard and Keep shooting. This prompt is drawn inside the
+  dialog; it is not a browser `confirm()` popup. Escape, and a click on the
+  backdrop on wide screens, go through the same prompt. Focus stays inside
+  the prompt while it shows. With no photos, × just closes. Done is the
+  only way to keep photos.
 - **Done with no photos** behaves like ×.
 - **Photo limit:** 10 per session. The shutter turns off at 10, with a note.
   This keeps the uploads after a save reasonable.
@@ -129,9 +148,12 @@ These would count as failures even if everything else works:
   - the 10-photo limit;
   - Escape and focus return;
   - the success state and auto-close;
+  - the capture crop matching the preview's aspect ratio;
+  - the edit page's "N of M didn't upload" message;
   - the flashlight `aria-pressed`;
   - the blocked screen's two actions;
   - Add Item and the edit page handling `onDone`.
-- A browser check at phone size with the fake camera, plus screenshots.
+- A browser check at phone size, portrait and landscape, with the fake
+  camera, plus screenshots.
 - A phone check by the user before pushing.
 - Bump the test counts in CLAUDE.md and TESTING.md. Add changelog entries.
