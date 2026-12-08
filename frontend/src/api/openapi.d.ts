@@ -853,7 +853,10 @@ export interface components {
         };
         /** Body_import_items_api_items_import_post */
         Body_import_items_api_items_import_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_login_for_access_token_api_token_post */
@@ -882,12 +885,18 @@ export interface components {
         };
         /** Body_upload_backup_api_backups_upload_post */
         Body_upload_backup_api_backups_upload_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_item_image_api_items__item_id__images_post */
         Body_upload_item_image_api_items__item_id__images_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** BulkDeleteRequest */

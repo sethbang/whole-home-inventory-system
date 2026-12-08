@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Backend: `greenlet` is now an explicit dependency.**
+  `opentelemetry-instrumentation-sqlalchemy` 0.67b1, which the `<1` range
+  now resolves to, imports SQLAlchemy's asyncio module. That module needs
+  `greenlet`, which SQLAlchemy 2.1 no longer installs. Without it, fresh
+  installs and image rebuilds failed in `SQLAlchemyInstrumentor` when
+  telemetry was enabled.
+- **`fastapi` pinned to `==0.165.2`.** 0.165.2 emits `format: binary` for
+  upload fields in the OpenAPI schema. `openapi.d.ts` is regenerated to
+  match, with doc-comment changes only. The exact pin keeps the committed
+  contract file stable, and Dependabot proposes future bumps.
+
 ### Changed
 
 - **Password hashing uses `bcrypt` directly; `passlib` removed**: passlib
