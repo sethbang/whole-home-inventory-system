@@ -7,7 +7,10 @@ The WHIS team takes security vulnerabilities seriously. We appreciate your effor
 ### How to Report a Vulnerability
 
 1. **DO NOT** create a public GitHub issue for security vulnerabilities
-2. Email security concerns to [security@example.com]
+2. Report it privately through GitHub: open the repository's
+   [Security tab](https://github.com/sethbang/whole-home-inventory-system/security)
+   and choose **Report a vulnerability**
+   ([direct link](https://github.com/sethbang/whole-home-inventory-system/security/advisories/new))
 3. Include detailed information about the vulnerability
 4. Provide steps to reproduce if possible
 5. Include any potential impact assessment

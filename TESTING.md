@@ -1,6 +1,6 @@
 # WHIS Testing Guide
 
-This document describes the testing strategy, current test surface, and conventions for WHIS (Whole-Home Inventory System). Current as of v3.3.1.
+This document describes the testing strategy, current test surface, and conventions for WHIS (Whole-Home Inventory System). Current as of v3.3.2.
 
 ## Current state
 

@@ -39,6 +39,7 @@ from ..facebook.schemas import (
     FbCopyPasteBlock,
     FbFields,
 )
+from ..services.images import resolve_inside
 from ..settings import settings
 
 logger = logging.getLogger(__name__)
@@ -152,7 +153,12 @@ async def download_images_zip(
     total = 0
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for image in item.images:
-            on_disk = os.path.join(upload_dir, image.filename)
+            on_disk = resolve_inside(upload_dir, image.filename)
+            if on_disk is None:
+                logger.warning(
+                    "skipping image with unsafe filename: %r", image.filename
+                )
+                continue
             if not os.path.exists(on_disk):
                 logger.warning(
                     "image missing on disk while zipping: %s", image.filename

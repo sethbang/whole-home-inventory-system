@@ -16,6 +16,7 @@ resolution fail at request time.
 import logging
 import os
 import shutil
+import uuid
 from typing import Optional, Union
 
 from fastapi import (
@@ -159,27 +160,39 @@ async def upload_backup(
     # Stage the upload to disk before handing it to the service. The service
     # validates magic bytes and decompressed size — trusting the extension or
     # the content-type header would be unsafe.
+    #
+    # The client-supplied filename is display-only: it never becomes part of
+    # an on-disk path. Staging uses a server-generated name, and whatever is
+    # still at that path when we're done (rejected upload, crash) is removed.
     backup_dir = _backup_dir()
-    staged_path = os.path.join(backup_dir, file.filename or "upload.zip")
+    staged_path = os.path.join(backup_dir, f"staging_{uuid.uuid4().hex}.zip")
     try:
-        with open(staged_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-    except OSError:
-        logger.exception("failed writing uploaded backup to disk")
-        raise HTTPException(status_code=500, detail="Error processing backup file")
+        try:
+            with open(staged_path, "wb") as buffer:
+                shutil.copyfileobj(file.file, buffer)
+        except OSError:
+            logger.exception("failed writing uploaded backup to disk")
+            raise HTTPException(
+                status_code=500, detail="Error processing backup file"
+            )
 
-    try:
-        return _service(db, current_user).upload(file.filename or "", staged_path)
-    except HTTPException:
-        raise
-    except Exception:
-        logger.exception("error processing uploaded backup")
+        try:
+            return _service(db, current_user).upload(
+                file.filename or "", staged_path
+            )
+        except HTTPException:
+            raise
+        except Exception:
+            logger.exception("error processing uploaded backup")
+            raise HTTPException(
+                status_code=500, detail="Error processing backup file"
+            )
+    finally:
         if os.path.exists(staged_path):
             try:
                 os.remove(staged_path)
             except OSError:
                 logger.warning("could not clean up staged upload")
-        raise HTTPException(status_code=500, detail="Error processing backup file")
 
 
 @router.delete("/backups/{backup_id}")

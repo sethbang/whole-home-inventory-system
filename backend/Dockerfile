@@ -47,7 +47,15 @@ RUN groupadd --system --gid 1000 whis \
 
 COPY --from=builder /opt/venv /opt/venv
 WORKDIR /app
-COPY --chown=whis:whis . .
+# Application code stays root-owned and read-only to the runtime user, so a
+# file-write bug in the app can't be turned into code execution by replacing
+# a module. Only the data directories (mounted as volumes in compose) are
+# writable by uid 1000.
+COPY . .
+RUN mkdir -p /app/database /app/backend/uploads /app/backend/backups \
+        /app/uploads /app/backups \
+    && chown whis:whis /app/database /app/backend/uploads /app/backend/backups \
+        /app/uploads /app/backups
 
 USER whis
 
