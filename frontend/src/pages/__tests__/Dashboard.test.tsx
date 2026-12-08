@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -275,6 +275,33 @@ describe('Dashboard', () => {
     // for it rather than asserting synchronously (flaky on slow CI).
     await waitFor(() => {
       expect(dialog).not.toBeInTheDocument();
+    });
+  });
+
+  it('says how many items Delete All removes when more exist on other pages', async () => {
+    // Regression: the button and dialog promised to delete ALL items but
+    // only the current page (20 at most) was ever sent to bulkDelete.
+    (items.list as ReturnType<typeof vi.fn>).mockResolvedValue(
+      makeListResponse([hammer, toaster], 40),
+    );
+    renderDashboard();
+    await waitFor(() => {
+      expect(screen.getByText('Hammer')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /delete 2 shown/i }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(/delete the 2 items shown on this page/i);
+    expect(dialog).toHaveTextContent(/38 other items are kept/i);
+    expect(dialog).not.toHaveTextContent(/\bALL\b/);
+
+    for (let i = 0; i < 3; i++) {
+      fireEvent.click(
+        within(dialog).getAllByRole('button').find((b) => /delete/i.test(b.textContent ?? ''))!,
+      );
+    }
+    await waitFor(() => {
+      expect(items.bulkDelete).toHaveBeenCalledWith(['i1', 'i2']);
     });
   });
 

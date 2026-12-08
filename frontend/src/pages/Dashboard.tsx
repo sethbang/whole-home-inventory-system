@@ -99,6 +99,21 @@ export default function Dashboard() {
     placeholderData: keepPreviousData,
   });
 
+  // "Delete shown" removes exactly the items on the current page of the
+  // current search; say so, and say what is kept, rather than promising ALL.
+  const shownCount = data?.items.length ?? 0;
+  const keptCount = Math.max((data?.total ?? 0) - shownCount, 0);
+  const isFiltered = Boolean(filters.query || filters.category || filters.location);
+  const shownLabel = `${shownCount} item${shownCount === 1 ? '' : 's'}`;
+  const deleteShownNote = [
+    keptCount > 0
+      ? `${keptCount} other item${keptCount === 1 ? ' is' : 's are'} kept (on other pages).`
+      : '',
+    isFiltered ? 'Items not matching your search or filters are kept too.' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
   const { data: categories } = useQuery<string[]>({
     queryKey: queryKeys.items.categories(),
     queryFn: items.getCategories,
@@ -178,10 +193,11 @@ export default function Dashboard() {
               setShowDeleteAllConfirm(true);
               setDeleteAllConfirmCount(0);
             }}
-            className="inline-flex items-center rounded-md bg-danger px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-danger"
+            disabled={shownCount === 0}
+            className="inline-flex items-center rounded-md bg-danger px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-danger disabled:opacity-60"
           >
             <TrashIcon className="h-5 w-5 mr-1" />
-            Delete All
+            Delete {shownCount} Shown
           </button>
           <Link
             to="/items/new"
@@ -442,18 +458,19 @@ export default function Dashboard() {
       {/* Delete All Confirmation Dialog */}
       {showDeleteAllConfirm && (
         <ConfirmDialog
-          title="Delete All Items"
+          title="Delete Shown Items"
           message={
             deleteAllConfirmCount === 0
-              ? 'Are you sure you want to delete ALL items? This action cannot be undone.'
+              ? `Delete the ${shownLabel} shown on this page? ${deleteShownNote} This action cannot be undone.`
+                  .replace(/\s+/g, ' ')
               : deleteAllConfirmCount === 1
-                ? 'Please confirm again that you want to delete ALL items.'
-                : 'Final confirmation: Delete ALL items permanently?'
+                ? `Please confirm again that you want to delete these ${shownLabel}.`
+                : `Final confirmation: permanently delete these ${shownLabel}?`
           }
           confirmLabel={
             deleteAllConfirmCount < 2
-              ? 'Confirm Delete All'
-              : 'Delete All Permanently'
+              ? 'Confirm Delete'
+              : `Delete ${shownLabel} Permanently`
           }
           onConfirm={() => {
             if (deleteAllConfirmCount < 2) {

@@ -46,7 +46,10 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
-    if (error.response?.status === 401) {
+    // A 401 from the login request itself means wrong credentials, not an
+    // expired session: let Login.tsx show the message instead of reloading.
+    const isLoginRequest = (error.config?.url ?? '').endsWith('/api/token');
+    if (error.response?.status === 401 && !isLoginRequest) {
       // A rejected dev_token means the frontend dev-mode bypass is on but
       // the backend has BYPASS_AUTH=false. Turn dev mode off as well —
       // otherwise AuthContext re-seeds dev_token on reload and the login

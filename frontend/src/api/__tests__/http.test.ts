@@ -65,4 +65,15 @@ describe('apiClient 401 handling', () => {
     expect(localStorage.getItem('whis_token')).toBeNull();
     expect(window.location.href).toBe('/login');
   });
+
+  it('does not redirect when the login request itself is rejected', async () => {
+    // Regression: a wrong password returned 401 from /api/token, the
+    // interceptor hard-navigated to /login, and the page reload wiped the
+    // "Incorrect username or password" message Login.tsx tried to show.
+    await expect(
+      apiClient.post('/api/token', 'username=a&password=b', { adapter: reject401 }),
+    ).rejects.toMatchObject({ statusCode: 401, detail: 'Could not validate credentials' });
+
+    expect(window.location.href).toBe('/');
+  });
 });

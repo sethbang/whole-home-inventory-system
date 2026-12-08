@@ -122,6 +122,10 @@ export default function AddItem() {
     },
   });
 
+  // isSubmitting alone ends when the handler returns, before the request
+  // finishes; the mutation's pending state covers the round-trip.
+  const isSaving = isSubmitting || createItemMutation.isPending;
+
   const onSubmit = (values: AddItemSubmitValues) => {
     setServerError(null);
     createItemMutation.mutate({ values, isDev: false });
@@ -373,10 +377,10 @@ export default function AddItem() {
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSaving}
               className="ml-3 inline-flex justify-center rounded-md border border-transparent bg-primary py-2 px-4 text-sm font-medium text-white shadow-sm hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 disabled:opacity-60"
             >
-              {isSubmitting ? 'Saving...' : 'Save'}
+              {isSaving ? 'Saving...' : 'Save'}
             </button>
           </div>
         </div>
