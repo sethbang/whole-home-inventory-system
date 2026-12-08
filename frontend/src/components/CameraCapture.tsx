@@ -173,7 +173,7 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
       if (!isActive()) return;
       setBlocked(describeCameraError(err, currentCameraEnv()));
     }
-  }, []);
+  }, [stopCamera]);
 
   const requestCameraPermission = useCallback(
     async (isActive: IsActive) => {
