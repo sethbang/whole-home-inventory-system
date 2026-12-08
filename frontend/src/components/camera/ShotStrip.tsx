@@ -1,5 +1,6 @@
-import { useEffect, useMemo } from 'react';
 import { XMarkIcon } from '@heroicons/react/20/solid';
+
+import { useObjectUrls } from '../../hooks/useObjectUrls';
 
 interface ShotStripProps {
   files: File[];
@@ -8,8 +9,7 @@ interface ShotStripProps {
 
 /** Thumbnails of the photos taken so far, each with a remove button. */
 export default function ShotStrip({ files, onRemove }: ShotStripProps) {
-  const urls = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
-  useEffect(() => () => urls.forEach((u) => URL.revokeObjectURL(u)), [urls]);
+  const urls = useObjectUrls(files);
 
   if (files.length === 0) return null;
 
@@ -18,10 +18,10 @@ export default function ShotStrip({ files, onRemove }: ShotStripProps) {
       aria-label="Photos taken"
       className="flex justify-center gap-2 overflow-x-auto px-2 pt-2"
     >
-      {urls.map((url, i) => (
-        <li key={url} className="relative shrink-0">
+      {files.map((file, i) => (
+        <li key={urls[i] ?? `${i}-${file.name}`} className="relative shrink-0">
           <img
-            src={url}
+            src={urls[i]}
             alt={`Photo ${i + 1}`}
             className="h-[46px] w-[46px] rounded-lg border-2 border-white/85 object-cover"
           />

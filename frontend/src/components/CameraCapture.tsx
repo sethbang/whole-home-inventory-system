@@ -371,7 +371,9 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
           onChoosePhotos={choosePhotos}
           footer={
             shots.length > 0 ? (
-              <div className="mt-6 border-t border-line pt-4">
+              // Pinned to the bottom so chosen photos and Done stay in
+              // view when the steps scroll (e.g. a phone on its side).
+              <div className="sticky -bottom-10 -mx-6 mt-6 border-t border-line bg-surface px-6 pb-3 pt-3">
                 <ShotStrip files={shots} onRemove={removeShot} />
                 {limitNote}
                 <div className="mt-3 grid grid-cols-[1fr_auto] items-center">
