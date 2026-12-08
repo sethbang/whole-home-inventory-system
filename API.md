@@ -111,7 +111,7 @@ Response (200): the `User` schema above. Returns 401 if the token is missing, ex
 | `POST` | `/api/items/bulk-delete` | Body: `{"item_ids": ["uuid", ...]}`. Cleans image files for all. |
 | `GET`  | `/api/items/barcode/{barcode}` | Lookup by barcode; 404 if absent |
 | `GET`  | `/api/items/export/data` | Export items as CSV or JSON (`?format=csv|json`) |
-| `POST` | `/api/items/import` | Upload a CSV or JSON file (`multipart/form-data`, field `file`) |
+| `POST` | `/api/items/import` | Upload a CSV or JSON file (`multipart/form-data`, field `file`). Each row is validated on its own: bad rows (missing name, invalid date or price, not an object) are listed in `errors` and the rest import. CSV cells are read as text, so blank cells import as empty and barcodes keep leading zeros. |
 | `GET`  | `/api/categories` | Distinct categories currently in use |
 | `GET`  | `/api/locations` | Distinct locations currently in use |
 | `GET`  | `/api/locations/counts` | Per-location item counts for the caller (v3.3, drives the Browse page's room sidebar): `[{"location": "Kitchen", "count": 12}, ...]`. Null/empty locations excluded; sorted by name |
@@ -236,6 +236,8 @@ The frontend branches on the `kind` field. When `kind == "job"`, poll `GET /api/
   "errors": ["string", ...] | null
 }
 ```
+
+Restore is all-or-nothing. Every item in the archive is checked first; if any is invalid the call returns **400** naming the bad items and nothing is changed. If restore fails midway it returns **500** and the database and uploads folder are left as they were. `errors` lists only images that were skipped (unsafe filename or not a valid image); the items themselves were restored. On success the replaced items' image files are removed and thumbnails are generated for the restored images.
 
 ## Jobs API (v3.0)
 

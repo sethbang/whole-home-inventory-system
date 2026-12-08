@@ -19,6 +19,7 @@ import logging
 import os
 import re
 import shutil
+import tempfile
 import uuid
 import zipfile
 from datetime import datetime
@@ -32,7 +33,13 @@ from sqlalchemy.orm import Session, selectinload
 from .. import models
 from ..settings import settings
 from ..utctime import utcnow
-from .images import EXT_BY_FORMAT, resolve_inside, validate_image_bytes
+from .images import (
+    EXT_BY_FORMAT,
+    ImageService,
+    remove_image_files_from_disk,
+    resolve_inside,
+    validate_image_bytes,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -94,27 +101,112 @@ def _backup_dir() -> str:
     return path
 
 
+# Item columns written to and read back from data.json. Everything except
+# the server-owned id/owner_id. Restore treats every key as optional so
+# backups written by older versions (which lacked barcode and the pricing
+# columns) still restore.
+_BACKUP_STR_FIELDS = (
+    "brand",
+    "model_number",
+    "serial_number",
+    "barcode",
+    "notes",
+    "price_provider",
+)
+_BACKUP_FLOAT_FIELDS = (
+    "purchase_price",
+    "current_value",
+    "estimated_value_low",
+    "estimated_value_median",
+    "estimated_value_high",
+)
+_BACKUP_DATETIME_FIELDS = (
+    "purchase_date",
+    "warranty_expiration",
+    "price_last_checked",
+    "created_at",
+    "updated_at",
+)
+_BACKUP_CORE_STR_FIELDS = ("name", "category", "location")
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
 def _serialize_item(item: models.Item) -> dict[str, Any]:
-    return {
-        "id": str(item.id),
-        "name": item.name,
-        "category": item.category,
-        "location": item.location,
-        "brand": item.brand,
-        "model_number": item.model_number,
-        "serial_number": item.serial_number,
-        "purchase_date": item.purchase_date.isoformat() if item.purchase_date else None,
-        "purchase_price": item.purchase_price,
-        "current_value": item.current_value,
-        "warranty_expiration": (
-            item.warranty_expiration.isoformat() if item.warranty_expiration else None
-        ),
-        "notes": item.notes,
-        "custom_fields": item.custom_fields,
-        "created_at": item.created_at.isoformat(),
-        "updated_at": item.updated_at.isoformat(),
-        "images": [],
-    }
+    data: dict[str, Any] = {"id": str(item.id)}
+    for field in _BACKUP_CORE_STR_FIELDS + _BACKUP_STR_FIELDS:
+        data[field] = getattr(item, field)
+    for field in _BACKUP_FLOAT_FIELDS:
+        data[field] = getattr(item, field)
+    for field in _BACKUP_DATETIME_FIELDS:
+        data[field] = _iso(getattr(item, field))
+    data["custom_fields"] = item.custom_fields
+    data["images"] = []
+    return data
+
+
+def _parse_backup_text(field: str, value: Any) -> str | None:
+    if value is None or isinstance(value, str):
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)  # e.g. a barcode stored as a number by an old import
+    raise ValueError(f"invalid {field}")
+
+
+def _parse_backup_float(field: str, value: Any) -> float | None:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"invalid {field}")
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value)  # e.g. "499" stored as text by an old import
+        except ValueError:
+            pass
+    raise ValueError(f"invalid {field}")
+
+
+def _parse_backup_item(item_data: Any) -> dict[str, Any]:
+    """Turn one data.json item into ``models.Item`` kwargs, or raise ValueError.
+
+    Accepts anything the app itself can have stored (every column is
+    nullable, and older imports wrote loosely typed values), and rejects
+    only what can't be stored: non-numeric prices, unparseable dates,
+    nested objects in text fields. Missing keys are fine, so backups from
+    older versions still load.
+    """
+    if not isinstance(item_data, dict):
+        raise ValueError("item is not an object")
+    kwargs: dict[str, Any] = {}
+    for field in _BACKUP_CORE_STR_FIELDS + _BACKUP_STR_FIELDS:
+        kwargs[field] = _parse_backup_text(field, item_data.get(field))
+    for field in _BACKUP_FLOAT_FIELDS:
+        kwargs[field] = _parse_backup_float(field, item_data.get(field))
+    for field in _BACKUP_DATETIME_FIELDS:
+        value = item_data.get(field)
+        if value in (None, ""):
+            kwargs[field] = None
+            continue
+        if not isinstance(value, str):
+            raise ValueError(f"invalid {field}")
+        try:
+            kwargs[field] = datetime.fromisoformat(value)
+        except ValueError:
+            raise ValueError(f"invalid {field}") from None
+    # JSON column: restore whatever shape was backed up, legacy ones included.
+    kwargs["custom_fields"] = item_data.get("custom_fields")
+    images = item_data.get("images")
+    if images is not None and not isinstance(images, list):
+        raise ValueError("invalid images")
+    # Let the column defaults stamp timestamps the archive didn't carry.
+    for field in ("created_at", "updated_at"):
+        if kwargs[field] is None:
+            del kwargs[field]
+    return kwargs
 
 
 class BackupService:
@@ -333,20 +425,59 @@ class BackupService:
     def commit_restore(
         self, backup_id: str, confirm_item_count: int | None
     ) -> dict[str, Any]:
-        """Destructive: wipe the user's items and restore from the backup."""
+        """Destructive: replace the user's items with the backup's, all or nothing.
+
+        Every item is parsed and checked before anything is deleted; an
+        invalid archive is rejected with 400 and the inventory untouched.
+        The delete + recreate runs in one transaction. If anything fails
+        midway, the transaction rolls back and any image files already
+        written are removed, so the user keeps their previous inventory.
+        Only after a successful commit are the replaced items' image files
+        removed and thumbnails generated for the restored images.
+        """
         # Validation runs up-front in the router too, but re-checking here
         # keeps the service safe against direct callers (worker tasks, tests).
         self.validate_restore_request(backup_id, confirm_item_count)
         current_item_count = self._current_item_count()
         backup, backup_data = self._prepare_restore(backup_id)
 
-        backup_dir = _backup_dir()
-        temp_dir = os.path.join(backup_dir, f"restore_{self.user.id}")
-        os.makedirs(temp_dir, exist_ok=True)
+        parsed: list[tuple[dict[str, Any], dict[str, Any]]] = []
+        problems: list[str] = []
+        for index, item_data in enumerate(backup_data["items"], start=1):
+            label = (
+                item_data.get("name") if isinstance(item_data, dict) else None
+            ) or f"#{index}"
+            try:
+                parsed.append((_parse_backup_item(item_data), item_data))
+            except ValueError as exc:
+                problems.append(f"{label}: {exc}")
+        if problems:
+            shown = "; ".join(problems[:5])
+            more = f" (and {len(problems) - 5} more)" if len(problems) > 5 else ""
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Backup has {len(problems)} invalid item(s); nothing was "
+                    f"changed. {shown}{more}"
+                ),
+            )
 
-        items_restored = 0
-        images_restored = 0
-        errors: list[str] = []
+        old_image_filenames = list(
+            self.db.execute(
+                select(models.ItemImage.filename)
+                .join(models.Item, models.Item.id == models.ItemImage.item_id)
+                .where(models.Item.owner_id == self.user.id)
+            ).scalars()
+        )
+
+        backup_dir = _backup_dir()
+        upload_dir = str(settings.upload_path)
+        os.makedirs(upload_dir, exist_ok=True)
+        temp_dir = tempfile.mkdtemp(dir=backup_dir, prefix=f"restore_{self.user.id}_")
+
+        written_files: list[str] = []
+        restored_images: list[models.ItemImage] = []
+        image_errors: list[str] = []
         try:
             with zipfile.ZipFile(backup.file_path, "r") as zip_ref:
                 zip_ref.extractall(temp_dir)
@@ -354,10 +485,7 @@ class BackupService:
             # Delete child ``item_images`` rows before the parent ``items``
             # rows. The 20260423_0008 migration promoted the FK to
             # ``ON DELETE CASCADE`` at the DB level so this is defensive —
-            # but it also means the delete path no longer depends on
-            # SQLite's by-default FK-disabled behavior to hide a bug, and
-            # stays correct on Postgres even if a future revert of the
-            # migration lands.
+            # SQLite doesn't enforce FKs unless the pragma is on.
             item_id_subq = (
                 select(models.Item.id)
                 .where(models.Item.owner_id == self.user.id)
@@ -374,76 +502,86 @@ class BackupService:
                 .execution_options(synchronize_session=False)
             )
 
-            upload_dir = str(settings.upload_path)
-            os.makedirs(upload_dir, exist_ok=True)
-
-            for item_data in backup_data["items"]:
-                try:
-                    new_item = models.Item(
-                        owner_id=self.user.id,
-                        name=item_data["name"],
-                        category=item_data["category"],
-                        location=item_data["location"],
-                        brand=item_data.get("brand"),
-                        model_number=item_data.get("model_number"),
-                        serial_number=item_data.get("serial_number"),
-                        purchase_date=(
-                            datetime.fromisoformat(item_data["purchase_date"])
-                            if item_data.get("purchase_date")
-                            else None
-                        ),
-                        purchase_price=item_data.get("purchase_price"),
-                        current_value=item_data.get("current_value"),
-                        warranty_expiration=(
-                            datetime.fromisoformat(item_data["warranty_expiration"])
-                            if item_data.get("warranty_expiration")
-                            else None
-                        ),
-                        notes=item_data.get("notes"),
-                        custom_fields=item_data.get("custom_fields"),
+            for kwargs, item_data in parsed:
+                new_item = models.Item(owner_id=self.user.id, **kwargs)
+                self.db.add(new_item)
+                self.db.flush()
+                for image_data in item_data.get("images") or []:
+                    restored_name = self._restore_image_file(
+                        temp_dir, upload_dir, image_data, image_errors
                     )
-                    self.db.add(new_item)
-                    self.db.flush()
-
-                    for image_data in item_data.get("images", []):
-                        restored_name = self._restore_image_file(
-                            temp_dir, upload_dir, image_data, errors
-                        )
-                        if restored_name is None:
-                            continue
-                        self.db.add(
-                            models.ItemImage(
-                                item_id=new_item.id,
-                                filename=restored_name,
-                                file_path=os.path.join("uploads", restored_name),
-                            )
-                        )
-                        images_restored += 1
-
-                    items_restored += 1
-                except Exception:
-                    logger.exception("error restoring item %s", item_data.get("name"))
-                    errors.append(
-                        f"Error restoring item {item_data.get('name', '<unknown>')}"
+                    if restored_name is None:
+                        continue
+                    written_files.append(restored_name)
+                    image = models.ItemImage(
+                        item_id=new_item.id,
+                        filename=restored_name,
+                        file_path=os.path.join("uploads", restored_name),
                     )
+                    self.db.add(image)
+                    restored_images.append(image)
 
             self.db.commit()
-            return {
-                "success": True,
-                "message": "Backup restored successfully",
-                "items_restored": items_restored,
-                "images_restored": images_restored,
-                "errors": errors or None,
-                "dry_run": False,
-                "current_item_count": current_item_count,
-                "backup_item_count": len(backup_data["items"]),
-                "backup_image_count": sum(
-                    len(it.get("images", [])) for it in backup_data["items"]
-                ),
-            }
+        except Exception:
+            self.db.rollback()
+            for name in written_files:
+                remove_image_files_from_disk(name)
+            logger.exception("restore of backup %s failed; rolled back", backup_id)
+            raise HTTPException(
+                status_code=500,
+                detail="Restore failed; nothing was changed. Check server logs.",
+            )
         finally:
-            if os.path.exists(temp_dir):
-                shutil.rmtree(temp_dir, ignore_errors=True)
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+        # The restore is committed. Cleanup below is best effort: a failure
+        # here is logged but must not report a successful restore as failed.
+        try:
+            self._remove_replaced_image_files(old_image_filenames)
+        except Exception:
+            logger.exception("post-restore file cleanup failed for %s", backup_id)
+        image_service = ImageService(db=self.db, user=self.user)
+        for image in restored_images:
+            try:
+                image_service.generate_thumbnail(image.id)
+            except Exception:
+                logger.exception("thumbnail generation failed after restore")
+
+        return {
+            "success": True,
+            "message": "Backup restored successfully",
+            "items_restored": len(parsed),
+            "images_restored": len(restored_images),
+            "errors": image_errors or None,
+            "dry_run": False,
+            "current_item_count": current_item_count,
+            "backup_item_count": len(backup_data["items"]),
+            "backup_image_count": sum(
+                len(it.get("images") or [])
+                for it in backup_data["items"]
+                if isinstance(it, dict)
+            ),
+        }
+
+    def _remove_replaced_image_files(self, old_image_filenames: list[str]) -> None:
+        # Committed: remove the replaced items' files, unless another row
+        # still points at the same file (restores before 3.3.2 reused the
+        # archive's filenames, so users who restored the same backup can
+        # share one file).
+        still_used = (
+            set(
+                self.db.execute(
+                    select(models.ItemImage.filename).where(
+                        models.ItemImage.filename.in_(old_image_filenames)
+                    )
+                ).scalars()
+            )
+            if old_image_filenames
+            else set()
+        )
+        for filename in old_image_filenames:
+            if filename not in still_used:
+                remove_image_files_from_disk(filename)
 
     @staticmethod
     def _restore_image_file(
@@ -480,8 +618,16 @@ class BackupService:
         new_name = (
             f"{timestamp}_{uuid.uuid4()}{EXT_BY_FORMAT.get(pil_format, '.bin')}"
         )
-        with open(os.path.join(upload_dir, new_name), "wb") as fh:
-            fh.write(data)
+        target = os.path.join(upload_dir, new_name)
+        try:
+            with open(target, "wb") as fh:
+                fh.write(data)
+        except BaseException:
+            # Don't leave a truncated file behind (e.g. disk full); the
+            # caller only tracks files that were written completely.
+            if os.path.exists(target):
+                os.remove(target)
+            raise
         return new_name
 
     def _current_item_count(self) -> int:

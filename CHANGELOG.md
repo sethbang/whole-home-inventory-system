@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Backups now keep every item field.** Backups include barcode, the
+  pricing estimates (`estimated_value_*`, `price_last_checked`,
+  `price_provider`) and the original created/updated timestamps, and restore
+  puts them back. Backups made by earlier versions still restore; the fields
+  they lack stay empty.
+- **Restore is all-or-nothing.** Every item is checked before anything is
+  deleted: a backup with an item the database can't store (an unreadable
+  date, a non-numeric price) returns 400 naming the bad items and leaves the
+  inventory untouched. Previously it deleted everything, skipped the bad
+  items and reported success. A failure partway through rolls back and
+  removes any image files already written. In the ARQ worker the same
+  rejection shows up as a failed job with the reason. Values older imports
+  could store loosely (numeric barcodes, prices saved as text, legacy
+  `custom_fields` shapes, blank category or location) still restore.
+- **Restore cleans up and rebuilds thumbnails.** The replaced items' image
+  files and thumbnails are removed from `UPLOAD_DIR` (except files another
+  image row still uses), and thumbnails are generated for restored images.
+  Without the worker, thumbnail generation runs inline in the restore
+  request. Images restore skips (unsafe name, not a valid image) are listed
+  in `errors`; the restore still succeeds.
+- **CSV import round-trips exports.** CSV files are read with the standard
+  `csv` module instead of pandas, so blank cells import as empty (previously
+  every row with a blank date failed) and barcodes keep leading zeros.
+- **A malformed import row no longer fails the import.** Each row is
+  validated against the item schema on its own; invalid rows (missing name,
+  unreadable date, non-numeric price such as `$499`, a JSON entry that isn't
+  an object) are listed in `errors` and the rest import. Rows without a name
+  are now rejected. A database error at commit still fails the whole import.
+
 ### Changed
 
 - **Tests run against the migrated schema.** The pytest session schema is
