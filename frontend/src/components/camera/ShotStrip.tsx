@@ -16,7 +16,7 @@ export default function ShotStrip({ files, onRemove }: ShotStripProps) {
   return (
     <ul
       aria-label="Photos taken"
-      className="flex justify-center gap-2 overflow-x-auto px-2 pt-2"
+      className="flex justify-center-safe gap-2 overflow-x-auto px-2 pt-2"
     >
       {files.map((file, i) => (
         <li key={urls[i] ?? `${i}-${file.name}`} className="relative shrink-0">

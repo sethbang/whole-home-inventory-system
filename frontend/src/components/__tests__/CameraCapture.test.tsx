@@ -91,6 +91,26 @@ describe('CameraCapture', () => {
     expect(screen.getByText(/couldn't start the camera preview/i)).toBeInTheDocument();
   });
 
+  it('turns the camera off when the preview never starts', async () => {
+    // The blocked screen says the camera is off; the camera light and the
+    // flashlight button must agree.
+    vi.useFakeTimers();
+    const { stream, track } = fakeStream();
+    stubGetUserMedia(() => Promise.resolve(stream));
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockRejectedValue(
+      new Error('NotAllowedError'),
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    render(<CameraCapture onDone={vi.fn()} onClose={vi.fn()} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    expect(screen.getByText(/couldn't start the camera preview/i)).toBeInTheDocument();
+    expect(track.stop).toHaveBeenCalled();
+  });
+
   it('never submits the form it is rendered inside', async () => {
     // Regression: the dialog's buttons had no type, so inside the item
     // form "Take Photo" and the close button submitted it (saving the

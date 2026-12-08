@@ -150,6 +150,9 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
           if (attempts < MAX_PLAY_ATTEMPTS) {
             retryTimerRef.current = setTimeout(waitForVideo, PLAY_RETRY_MS);
           } else {
+            // Release the camera so its light and the flashlight button
+            // match the "camera is off" screen.
+            stopCamera();
             setBlocked({ message: "Couldn't start the camera preview.", steps: [] });
           }
         };
