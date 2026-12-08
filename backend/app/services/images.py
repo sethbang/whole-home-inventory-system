@@ -63,6 +63,28 @@ EXT_BY_FORMAT = {
 }
 
 
+def resolve_inside(base_dir: str, filename: str) -> str | None:
+    """Return ``base_dir/filename`` if it is a plain file name inside ``base_dir``.
+
+    Returns ``None`` for anything that could address a path elsewhere:
+    separators, ``..``, absolute paths, hidden/dot names, or a symlinked
+    location that resolves outside ``base_dir``. Use this for every
+    filename that came from storage or user input before touching disk.
+    """
+    if (
+        not filename
+        or filename != os.path.basename(filename)
+        or "\\" in filename
+        or filename.startswith(".")
+    ):
+        return None
+    candidate = os.path.join(base_dir, filename)
+    real_base = os.path.realpath(base_dir)
+    if os.path.dirname(os.path.realpath(candidate)) != real_base:
+        return None
+    return candidate
+
+
 def remove_image_files_from_disk(filename: str | None) -> None:
     """Best-effort removal of an upload's file plus its thumbnail companion.
 
@@ -75,7 +97,10 @@ def remove_image_files_from_disk(filename: str | None) -> None:
     if not filename:
         return
     upload_dir = str(settings.upload_path)
-    on_disk = os.path.join(upload_dir, filename)
+    on_disk = resolve_inside(upload_dir, filename)
+    if on_disk is None:
+        logger.warning("refusing to remove image outside upload dir: %r", filename)
+        return
     if os.path.exists(on_disk):
         try:
             os.remove(on_disk)

@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Backup upload and restore file handling hardened.** Uploaded backups are
+  now stored under server-generated names, and the client's filename is
+  kept only as a display label. Rejected uploads no longer leave files
+  behind. Restored images are re-validated as images and written under
+  fresh names. Image cleanup refuses any path outside `UPLOAD_DIR`.
+  Uploading the same filename twice now keeps both archives instead of
+  overwriting the first.
+- **Backend image: app code is no longer writable by the runtime user.**
+  Only `/app/database`, `/app/backend/uploads` and `/app/backend/backups`
+  (plus the default `/app/uploads` and `/app/backups`) are owned by
+  uid 1000. Existing bind mounts are unaffected.
+- **Backend image no longer bakes in local data.** `.dockerignore` now
+  excludes nested `database/`, `uploads/` and `backups/` folders (for
+  example `backend/backend/backups/`), which previously could copy real
+  inventory backups into locally built images.
+
 ### Fixed
 
 - **Backend: `greenlet` is now an explicit dependency.**

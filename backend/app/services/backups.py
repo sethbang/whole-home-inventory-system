@@ -18,6 +18,7 @@ import json
 import logging
 import os
 import shutil
+import uuid
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -30,6 +31,7 @@ from sqlalchemy.orm import Session, selectinload
 from .. import models
 from ..settings import settings
 from ..utctime import utcnow
+from .images import EXT_BY_FORMAT, resolve_inside, validate_image_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -178,8 +180,8 @@ class BackupService:
                 item_data = _serialize_item(item)
                 for image in item.images:
                     image_count += 1
-                    on_disk = os.path.join(upload_dir, image.filename)
-                    if os.path.exists(on_disk):
+                    on_disk = resolve_inside(upload_dir, image.filename)
+                    if on_disk is not None and os.path.exists(on_disk):
                         backup_image_path = os.path.join(images_dir, image.filename)
                         shutil.copy2(on_disk, backup_image_path)
                         item_data["images"].append(
@@ -388,23 +390,19 @@ class BackupService:
                     self.db.flush()
 
                     for image_data in item_data.get("images", []):
-                        backup_image_path = os.path.join(
-                            temp_dir, "images", image_data["filename"]
+                        restored_name = self._restore_image_file(
+                            temp_dir, upload_dir, image_data, errors
                         )
-                        if os.path.exists(backup_image_path):
-                            on_disk_path = os.path.join(
-                                upload_dir, image_data["filename"]
-                            )
-                            shutil.copy2(backup_image_path, on_disk_path)
-                            new_image = models.ItemImage(
+                        if restored_name is None:
+                            continue
+                        self.db.add(
+                            models.ItemImage(
                                 item_id=new_item.id,
-                                filename=image_data["filename"],
-                                file_path=os.path.join(
-                                    "uploads", image_data["filename"]
-                                ),
+                                filename=restored_name,
+                                file_path=os.path.join("uploads", restored_name),
                             )
-                            self.db.add(new_image)
-                            images_restored += 1
+                        )
+                        images_restored += 1
 
                     items_restored += 1
                 except Exception:
@@ -430,6 +428,45 @@ class BackupService:
         finally:
             if os.path.exists(temp_dir):
                 shutil.rmtree(temp_dir, ignore_errors=True)
+
+    @staticmethod
+    def _restore_image_file(
+        temp_dir: str, upload_dir: str, image_data: Any, errors: list[str]
+    ) -> str | None:
+        """Copy one archived image into ``upload_dir`` under a fresh name.
+
+        ``data.json`` is untrusted input: its filename is only used to locate
+        the archive member (and must be a plain name inside ``images/``), the
+        bytes must pass the same validation as a live upload, and the file
+        lands under a server-generated name so it can't overwrite another
+        upload. Returns the new filename, or ``None`` if the image was skipped.
+        """
+        source_name = image_data.get("filename") if isinstance(image_data, dict) else None
+        if not isinstance(source_name, str):
+            errors.append("Skipped image with missing filename")
+            return None
+        source_path = resolve_inside(os.path.join(temp_dir, "images"), source_name)
+        if source_path is None:
+            logger.warning("skipping unsafe image filename in backup: %r", source_name)
+            errors.append(f"Skipped image with unsafe filename {source_name!r}")
+            return None
+        if not os.path.isfile(source_path):
+            return None
+        with open(source_path, "rb") as fh:
+            data = fh.read()
+        try:
+            pil_format = validate_image_bytes(data)
+        except HTTPException:
+            logger.warning("skipping invalid image in backup: %r", source_name)
+            errors.append(f"Skipped invalid image {source_name!r}")
+            return None
+        timestamp = utcnow().strftime("%Y%m%d_%H%M%S")
+        new_name = (
+            f"{timestamp}_{uuid.uuid4()}{EXT_BY_FORMAT.get(pil_format, '.bin')}"
+        )
+        with open(os.path.join(upload_dir, new_name), "wb") as fh:
+            fh.write(data)
+        return new_name
 
     def _current_item_count(self) -> int:
         stmt = select(models.Item).where(models.Item.owner_id == self.user.id)
@@ -482,11 +519,15 @@ class BackupService:
                 detail="Invalid file format. Only .zip files are allowed.",
             )
 
-        # Move the staged file to its final backup location and validate.
+        # Move the staged file to a server-named final location. The client's
+        # filename is kept only as a display label (basename, no path parts)
+        # so it can never address another file or another user's archive.
+        display_name = os.path.basename(filename.replace("\\", "/"))
         backup_dir = _backup_dir()
-        final_path = os.path.join(backup_dir, filename)
-        if source_path != final_path:
-            shutil.move(source_path, final_path)
+        final_path = os.path.join(
+            backup_dir, f"upload_{self.user.id}_{uuid.uuid4().hex}.zip"
+        )
+        shutil.move(source_path, final_path)
 
         temp_dir = os.path.join(backup_dir, f"upload_{self.user.id}")
         try:
@@ -516,7 +557,7 @@ class BackupService:
 
             backup = models.Backup(
                 owner_id=self.user.id,
-                filename=filename,
+                filename=display_name,
                 file_path=final_path,
                 size_bytes=os.path.getsize(final_path),
                 item_count=item_count,

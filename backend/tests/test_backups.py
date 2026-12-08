@@ -381,8 +381,12 @@ def test_backup_create_and_restore_round_trip_with_images(
     db_session.add_all([item_with_image, item_blank])
     db_session.flush()
 
-    # Minimal JPEG — real magic-byte prefix so any validation layer is happy.
-    jpeg_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00" + (b"\x00" * 64) + b"\xff\xd9"
+    # Real (tiny) JPEG: restore re-validates image bytes with Pillow.
+    from PIL import Image
+
+    _buf = io.BytesIO()
+    Image.new("RGB", (8, 8), (10, 120, 200)).save(_buf, format="JPEG")
+    jpeg_bytes = _buf.getvalue()
     image_filename = f"roundtrip_{item_with_image.id}.jpg"
     on_disk_path = os.path.join(upload_dir, image_filename)
     with open(on_disk_path, "wb") as fh:
@@ -446,18 +450,20 @@ def test_backup_create_and_restore_round_trip_with_images(
     )
     assert {i.name for i in restored_items} == {"with-image", "blank"}
 
-    restored_image_count = (
+    restored_images = (
         db_session.query(models.ItemImage)
         .join(models.Item, models.Item.id == models.ItemImage.item_id)
         .filter(models.Item.owner_id == user.id)
-        .count()
+        .all()
     )
-    assert restored_image_count == 1
+    assert len(restored_images) == 1
 
-    assert os.path.exists(on_disk_path), (
-        "restored image file should be back on disk at the original location"
-    )
-    with open(on_disk_path, "rb") as fh:
+    # Restore writes under a fresh server-generated name (it must never
+    # reuse an archive-supplied name — see test_backup_path_safety.py).
+    restored = restored_images[0]
+    assert restored.filename != image_filename
+    assert restored.file_path == f"uploads/{restored.filename}"
+    with open(os.path.join(upload_dir, restored.filename), "rb") as fh:
         assert fh.read() == jpeg_bytes
 
 

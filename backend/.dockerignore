@@ -36,9 +36,11 @@ env/
 
 # Local databases and uploaded artifacts (these come from volume mounts in
 # compose, not from the image).
-database/
-uploads/
-backups/
+# `**/` also catches nested leftovers like backend/backend/backups/ from
+# runs started with the wrong CWD — those hold real household data.
+**/database/
+**/uploads/
+**/backups/
 *.db
 *.sqlite3
 
