@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import uuid
 import zipfile
@@ -70,6 +71,21 @@ def inspect_backup_zip(file_path: str) -> int:
             detail="Backup archive exceeds the maximum allowed decompressed size",
         )
     return total
+
+
+_UNSAFE_DISPLAY_CHARS = re.compile(r"[^A-Za-z0-9 ._()-]")
+
+
+def _safe_display_name(filename: str) -> str:
+    """Reduce a client-supplied filename to a harmless display label.
+
+    Drops any directory part and replaces everything outside a small
+    allowlist, so the label is safe to echo in a ``Content-Disposition``
+    header (no quotes, semicolons, or control characters).
+    """
+    base = os.path.basename(filename.replace("\\", "/"))
+    cleaned = _UNSAFE_DISPLAY_CHARS.sub("_", base).strip(" .")[:200]
+    return cleaned if cleaned.lower().endswith(".zip") else "backup.zip"
 
 
 def _backup_dir() -> str:
@@ -522,7 +538,7 @@ class BackupService:
         # Move the staged file to a server-named final location. The client's
         # filename is kept only as a display label (basename, no path parts)
         # so it can never address another file or another user's archive.
-        display_name = os.path.basename(filename.replace("\\", "/"))
+        display_name = _safe_display_name(filename)
         backup_dir = _backup_dir()
         final_path = os.path.join(
             backup_dir, f"upload_{self.user.id}_{uuid.uuid4().hex}.zip"

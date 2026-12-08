@@ -289,7 +289,14 @@ class ImageService:
             return False
 
         upload_dir = str(settings.upload_path)
-        source_path = os.path.join(upload_dir, image.filename)
+        source_path = resolve_inside(upload_dir, image.filename)
+        if source_path is None:
+            logger.warning(
+                "refusing thumbnail for unsafe filename %r (image id=%s)",
+                image.filename,
+                image_id,
+            )
+            return False
         if not os.path.exists(source_path):
             logger.warning(
                 "thumbnail source missing on disk: %s (image id=%s)",

@@ -98,9 +98,7 @@ def test_upload_traversal_filename_stays_inside_backup_dir(client, auth_headers)
         assert not os.path.exists(escaped), "upload escaped BACKUP_DIR"
         assert resp.status_code == 200, resp.text
         stored = resp.json()["file_path"]
-        assert os.path.dirname(os.path.realpath(stored)) == os.path.realpath(
-            backup_dir
-        )
+        assert os.path.dirname(os.path.realpath(stored)) == os.path.realpath(backup_dir)
     finally:
         if os.path.exists(escaped):
             os.remove(escaped)
@@ -218,9 +216,7 @@ def test_restore_does_not_overwrite_existing_upload(
 
 def test_remove_image_files_refuses_paths_outside_upload_dir():
     upload_dir = os.environ["UPLOAD_DIR"]
-    outside = os.path.join(
-        os.path.dirname(upload_dir), f"keep_{uuid.uuid4().hex}.jpg"
-    )
+    outside = os.path.join(os.path.dirname(upload_dir), f"keep_{uuid.uuid4().hex}.jpg")
     with open(outside, "wb") as fh:
         fh.write(b"keep")
     try:
@@ -230,3 +226,116 @@ def test_remove_image_files_refuses_paths_outside_upload_dir():
     finally:
         if os.path.exists(outside):
             os.remove(outside)
+
+
+def test_uploaded_backup_lists_and_downloads_same_bytes(client, auth_headers):
+    archive = _zip([_item(name="dl")])
+    resp = _upload(client, auth_headers, archive, "../nested/my backup.zip")
+    assert resp.status_code == 200, resp.text
+    backup_id = resp.json()["id"]
+
+    listed = client.get("/api/backups", headers=auth_headers).json()["backups"]
+    entry = next(b for b in listed if b["id"] == backup_id)
+    assert entry["filename"] == "my backup.zip"
+
+    dl = client.get(f"/api/backups/{backup_id}/download", headers=auth_headers)
+    assert dl.status_code == 200
+    assert dl.content == archive
+
+
+def test_upload_display_name_cannot_break_download_header(
+    client, auth_headers, user, db_session
+):
+    # Go through the service: multipart parsers differ in what they let
+    # through, so don't rely on the HTTP layer to strip hostile characters.
+    from app.services.backups import BackupService
+
+    staged = os.path.join(os.environ["BACKUP_DIR"], f"s_{uuid.uuid4().hex}.zip")
+    with open(staged, "wb") as fh:
+        fh.write(_zip([]))
+    record = BackupService(db=db_session, user=user).upload(
+        'evil";x=1\r\nX-Injected: 1\t.zip', staged
+    )
+    assert record.filename.endswith(".zip")
+    assert not any(c in record.filename for c in '"\r\n\t;')
+
+    dl = client.get(f"/api/backups/{record.id}/download", headers=auth_headers)
+    assert dl.status_code == 200
+    assert "x-injected" not in dl.headers
+    assert dl.headers["content-disposition"].count('"') == 2
+
+
+# ---------------------------------------------------------------------------
+# Stored ItemImage.filename is untrusted too (rows from pre-fix restores)
+# ---------------------------------------------------------------------------
+
+
+def _item_with_image_row(db_session, user, filename: str) -> models.Item:
+    item = models.Item(owner_id=user.id, name="legacy", category="C", location="L")
+    db_session.add(item)
+    db_session.flush()
+    image = models.ItemImage(
+        item_id=item.id, filename=filename, file_path=f"uploads/{filename}"
+    )
+    db_session.add(image)
+    db_session.commit()
+    db_session.refresh(item)
+    return item
+
+
+def _outside_upload_dir(suffix: str) -> str:
+    return os.path.join(
+        os.path.dirname(os.environ["UPLOAD_DIR"]),
+        f"outside_{uuid.uuid4().hex}{suffix}",
+    )
+
+
+def test_thumbnail_ignores_stored_traversal_filename(db_session, user, monkeypatch):
+    from app.services import images as images_module
+    from app.services.images import ImageService
+
+    opened: list[str] = []
+    real_open = images_module.Image.open
+
+    def spy_open(fp, *args, **kwargs):
+        opened.append(os.path.realpath(fp) if isinstance(fp, str) else repr(fp))
+        return real_open(fp, *args, **kwargs)
+
+    monkeypatch.setattr(images_module.Image, "open", spy_open)
+
+    secret = _outside_upload_dir(".jpg")
+    with open(secret, "wb") as fh:
+        fh.write(_jpeg_bytes())
+    stem = os.path.splitext(os.path.basename(secret))[0]
+    thumb = os.path.join(os.path.dirname(secret), f"thumb_{stem}.webp")
+    item = _item_with_image_row(db_session, user, f"../{os.path.basename(secret)}")
+    try:
+        ok = ImageService(db=db_session, user=user).generate_thumbnail(
+            item.images[0].id
+        )
+        assert ok is False
+        assert os.path.realpath(secret) not in opened, "read outside UPLOAD_DIR"
+        assert not os.path.exists(thumb), "thumbnail written outside UPLOAD_DIR"
+    finally:
+        for path in (secret, thumb):
+            if os.path.exists(path):
+                os.remove(path)
+
+
+def test_facebook_zip_ignores_stored_traversal_filename(
+    client, auth_headers, user, db_session
+):
+    secret = _outside_upload_dir(".txt")
+    with open(secret, "wb") as fh:
+        fh.write(b"SECRET-OUTSIDE-UPLOADS")
+    item = _item_with_image_row(db_session, user, f"../{os.path.basename(secret)}")
+    try:
+        resp = client.get(
+            f"/api/facebook/items/{item.id}/images.zip", headers=auth_headers
+        )
+        if resp.status_code == 200:
+            with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+                for name in zf.namelist():
+                    assert zf.read(name) != b"SECRET-OUTSIDE-UPLOADS"
+    finally:
+        os.remove(secret)
