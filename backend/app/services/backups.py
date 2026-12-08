@@ -127,7 +127,7 @@ _BACKUP_DATETIME_FIELDS = (
     "created_at",
     "updated_at",
 )
-_BACKUP_REQUIRED_STR_FIELDS = ("name", "category", "location")
+_BACKUP_CORE_STR_FIELDS = ("name", "category", "location")
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -136,7 +136,7 @@ def _iso(value: datetime | None) -> str | None:
 
 def _serialize_item(item: models.Item) -> dict[str, Any]:
     data: dict[str, Any] = {"id": str(item.id)}
-    for field in _BACKUP_REQUIRED_STR_FIELDS + _BACKUP_STR_FIELDS:
+    for field in _BACKUP_CORE_STR_FIELDS + _BACKUP_STR_FIELDS:
         data[field] = getattr(item, field)
     for field in _BACKUP_FLOAT_FIELDS:
         data[field] = getattr(item, field)
@@ -147,33 +147,45 @@ def _serialize_item(item: models.Item) -> dict[str, Any]:
     return data
 
 
+def _parse_backup_text(field: str, value: Any) -> str | None:
+    if value is None or isinstance(value, str):
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)  # e.g. a barcode stored as a number by an old import
+    raise ValueError(f"invalid {field}")
+
+
+def _parse_backup_float(field: str, value: Any) -> float | None:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"invalid {field}")
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value)  # e.g. "499" stored as text by an old import
+        except ValueError:
+            pass
+    raise ValueError(f"invalid {field}")
+
+
 def _parse_backup_item(item_data: Any) -> dict[str, Any]:
     """Turn one data.json item into ``models.Item`` kwargs, or raise ValueError.
 
-    Strict on types so a malformed archive is rejected before restore
-    deletes anything, lenient on missing optional keys so older backups
-    still load.
+    Accepts anything the app itself can have stored (every column is
+    nullable, and older imports wrote loosely typed values), and rejects
+    only what can't be stored: non-numeric prices, unparseable dates,
+    nested objects in text fields. Missing keys are fine, so backups from
+    older versions still load.
     """
     if not isinstance(item_data, dict):
         raise ValueError("item is not an object")
     kwargs: dict[str, Any] = {}
-    for field in _BACKUP_REQUIRED_STR_FIELDS:
-        value = item_data.get(field)
-        if not isinstance(value, str) or not value.strip():
-            raise ValueError(f"missing or invalid {field}")
-        kwargs[field] = value
-    for field in _BACKUP_STR_FIELDS:
-        value = item_data.get(field)
-        if value is not None and not isinstance(value, str):
-            raise ValueError(f"invalid {field}")
-        kwargs[field] = value
+    for field in _BACKUP_CORE_STR_FIELDS + _BACKUP_STR_FIELDS:
+        kwargs[field] = _parse_backup_text(field, item_data.get(field))
     for field in _BACKUP_FLOAT_FIELDS:
-        value = item_data.get(field)
-        if value is not None and (
-            isinstance(value, bool) or not isinstance(value, (int, float))
-        ):
-            raise ValueError(f"invalid {field}")
-        kwargs[field] = float(value) if value is not None else None
+        kwargs[field] = _parse_backup_float(field, item_data.get(field))
     for field in _BACKUP_DATETIME_FIELDS:
         value = item_data.get(field)
         if value in (None, ""):
@@ -185,10 +197,8 @@ def _parse_backup_item(item_data: Any) -> dict[str, Any]:
             kwargs[field] = datetime.fromisoformat(value)
         except ValueError:
             raise ValueError(f"invalid {field}") from None
-    custom_fields = item_data.get("custom_fields")
-    if custom_fields is not None and not isinstance(custom_fields, dict):
-        raise ValueError("invalid custom_fields")
-    kwargs["custom_fields"] = custom_fields
+    # JSON column: restore whatever shape was backed up, legacy ones included.
+    kwargs["custom_fields"] = item_data.get("custom_fields")
     images = item_data.get("images")
     if images is not None and not isinstance(images, list):
         raise ValueError("invalid images")
@@ -524,9 +534,24 @@ class BackupService:
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
-        # Committed: the replaced items' files are now unreferenced.
+        # Committed: remove the replaced items' files, unless another row
+        # still points at the same file (restores before 3.3.2 reused the
+        # archive's filenames, so users who restored the same backup can
+        # share one file).
+        still_used = (
+            set(
+                self.db.execute(
+                    select(models.ItemImage.filename).where(
+                        models.ItemImage.filename.in_(old_image_filenames)
+                    )
+                ).scalars()
+            )
+            if old_image_filenames
+            else set()
+        )
         for filename in old_image_filenames:
-            remove_image_files_from_disk(filename)
+            if filename not in still_used:
+                remove_image_files_from_disk(filename)
         image_service = ImageService(db=self.db, user=self.user)
         for image in restored_images:
             try:

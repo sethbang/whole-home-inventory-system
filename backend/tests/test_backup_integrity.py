@@ -389,3 +389,111 @@ def test_import_reports_bad_rows_and_keeps_good_ones(
     assert body["items_imported"] == 1
     assert len(body["errors"]) == 3
     assert [i.name for i in _owned_items(db_session, user)] == ["good"]
+
+
+# ---------------------------------------------------------------------------
+# Restore must accept anything the app itself can store
+# ---------------------------------------------------------------------------
+
+
+def test_items_without_category_or_location_survive_backup_and_restore(
+    client, auth_headers, user, db_session
+):
+    rows = [{"name": "bare"}, {"name": "blank", "category": "", "location": ""}]
+    resp = _import(client, auth_headers, "items.json", json.dumps(rows).encode())
+    assert resp.json()["items_imported"] == 2, resp.json()
+
+    created = client.post("/api/backups", headers=auth_headers)
+    assert created.status_code == 200, created.text
+    resp = _restore(client, auth_headers, created.json()["id"], confirm=2)
+
+    assert resp.status_code == 200, resp.text
+    items = _owned_items(db_session, user)
+    assert [(i.name, i.category, i.location) for i in items] == [
+        ("bare", None, None),
+        ("blank", None, None),
+    ]
+
+
+def test_restore_tolerates_legacy_value_types(client, auth_headers, user, db_session):
+    """Pre-validation imports could store numbers as text and vice versa."""
+    archive = _zip(
+        [
+            _legacy_item(
+                "legacy",
+                barcode=12345,
+                purchase_price="499",
+                custom_fields=["old", "list", "shape"],
+            )
+        ]
+    )
+    backup_id = _upload(client, auth_headers, archive)
+
+    resp = _restore(client, auth_headers, backup_id, confirm=0)
+
+    assert resp.status_code == 200, resp.text
+    [item] = _owned_items(db_session, user)
+    assert item.barcode == "12345"
+    assert item.purchase_price == 499.0
+    assert item.custom_fields == ["old", "list", "shape"]
+
+
+def test_worker_restore_of_invalid_backup_fails_cleanly(
+    client, auth_headers, user, db_session, testing_session_local
+):
+    """NAS deployments always restore in the ARQ worker; same contract."""
+    import asyncio
+    from unittest.mock import patch
+
+    from app.jobs.tasks import backups as backups_task
+
+    existing = _seed_existing(db_session, user)
+    archive = _zip([_legacy_item("broken", purchase_date="not-a-date")])
+    backup_id = _upload(client, auth_headers, archive)
+
+    with patch.object(backups_task, "SessionLocal", testing_session_local):
+        result = asyncio.run(
+            backups_task.backup_restore(
+                ctx={},
+                user_id=str(user.id),
+                backup_id=backup_id,
+                confirm_item_count=2,
+            )
+        )
+
+    assert result["ok"] is False
+    assert result["status_code"] == 400
+    assert "broken" in result["error"]
+    assert [i.name for i in _owned_items(db_session, user)] == existing
+
+
+def test_restore_keeps_image_files_still_used_by_another_user(
+    client, auth_headers, user, db_session
+):
+    """Pre-3.3.2 restores reused archive filenames, so rows can share a file."""
+    upload_dir = os.environ["UPLOAD_DIR"]
+    shared = f"shared_{uuid.uuid4().hex}.jpg"
+    with open(os.path.join(upload_dir, shared), "wb") as fh:
+        fh.write(b"shared")
+
+    other = models.User(
+        email="other@example.com", username="other", hashed_password="x"
+    )
+    db_session.add(other)
+    db_session.flush()
+    for owner in (user, other):
+        item = models.Item(owner_id=owner.id, name="dup", category="C", location="L")
+        db_session.add(item)
+        db_session.flush()
+        db_session.add(
+            models.ItemImage(
+                item_id=item.id, filename=shared, file_path=f"uploads/{shared}"
+            )
+        )
+    db_session.commit()
+
+    backup_id = _upload(client, auth_headers, _zip([_legacy_item("new")]))
+    resp = _restore(client, auth_headers, backup_id, confirm=1)
+
+    assert resp.status_code == 200, resp.text
+    assert os.path.exists(os.path.join(upload_dir, shared))
