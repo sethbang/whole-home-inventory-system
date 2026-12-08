@@ -143,7 +143,10 @@ jobs:
 
   image-scan:
     runs-on: ubuntu-latest
-    needs: [backend, frontend]
+    # No `needs:` on purpose. The scan doesn't use anything the test jobs
+    # produce, so running it alongside them roughly halves wall-clock time
+    # (it used to wait ~2.5 min for the backend matrix, then take ~2.5 min).
+    # A failing scan still fails the run.
     steps:
       - uses: actions/checkout@v7
 
