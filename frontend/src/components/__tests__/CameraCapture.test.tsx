@@ -628,6 +628,20 @@ describe('CameraCapture', () => {
       expect(captureInput(container)).toBeDisabled();
     });
 
+    it('keeps Tab inside the dialog past the hidden phone-camera input', async () => {
+      // The input is focusable by selector but not in the Tab order; if it
+      // counted as the last stop, Tab from the real last control escaped.
+      stubGetUserMedia(() => Promise.reject(new DOMException('no', 'NotAllowedError')));
+      render(<CameraCapture onDone={vi.fn()} onClose={vi.fn()} />);
+      await act(async () => {});
+
+      const last = screen.getByLabelText('Choose from library');
+      last.focus();
+      fireEvent.keyDown(document, { key: 'Tab' });
+
+      expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+    });
+
     it('offers the phone camera on the camera-off screen', async () => {
       touchScreen();
       stubGetUserMedia(() => Promise.reject(new DOMException('no', 'NotAllowedError')));

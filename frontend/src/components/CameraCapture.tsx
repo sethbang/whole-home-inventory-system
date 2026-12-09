@@ -499,10 +499,14 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
             shots.length > 0 ? (
               // Pinned to the bottom so chosen photos and Done stay in
               // view when the steps scroll (e.g. a phone on its side).
-              <div className="sticky -bottom-10 -mx-6 mt-6 border-t border-line bg-surface px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
-                <ShotStrip files={shots} onRemove={removeShot} />
-                {limitNote}
-                <div className="mt-3 grid grid-cols-[1fr_auto] items-center">
+              // Sideways it's one row (photos, then count and Done) so the
+              // actions above stay in view.
+              <div className="sticky -bottom-10 -mx-6 mt-6 border-t border-line bg-surface px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 side:mt-3 side:flex side:items-center side:gap-4 side:pt-2">
+                <div className="min-w-0 side:flex-1">
+                  <ShotStrip files={shots} onRemove={removeShot} />
+                  {limitNote}
+                </div>
+                <div className="mt-3 grid grid-cols-[1fr_auto] items-center side:mt-0 side:shrink-0 side:gap-3">
                   <span className="text-[13px] text-muted">{plural(shots.length)}</span>
                   {doneButton}
                 </div>

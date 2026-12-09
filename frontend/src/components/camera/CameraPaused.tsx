@@ -45,8 +45,8 @@ export default function CameraPaused({
 }: CameraPausedProps) {
   const Icon = icon === 'phone' ? DevicePhoneMobileIcon : VideoCameraSlashIcon;
   return (
-    <div className="absolute inset-0 flex flex-col overflow-y-auto bg-surface px-6 pt-20 pb-[max(2.5rem,env(safe-area-inset-bottom))] text-fg">
-      <div className="mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-surface-muted">
+    <div className="absolute inset-0 flex flex-col overflow-y-auto bg-surface px-6 pt-20 side:pt-16 pb-[max(2.5rem,env(safe-area-inset-bottom))] text-fg">
+      <div className="mb-4 grid h-14 w-14 place-items-center side:hidden rounded-2xl bg-surface-muted">
         <Icon className="h-7 w-7 text-muted" aria-hidden="true" />
       </div>
       <h3 className="mb-1.5 text-lg font-semibold">{heading}</h3>
@@ -58,7 +58,8 @@ export default function CameraPaused({
           ))}
         </ol>
       )}
-      <div className="mt-auto grid gap-2.5 pt-6">
+      {/* Sideways there's little height: the actions sit in one row. */}
+      <div className="mt-auto grid gap-2.5 pt-6 side:auto-cols-fr side:grid-flow-col side:pt-3">
         {actions.map((action) =>
           action.kind === 'library' ? (
             <LibraryButton key={action.label} {...action} />
