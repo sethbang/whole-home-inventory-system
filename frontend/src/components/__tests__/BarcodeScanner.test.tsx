@@ -295,7 +295,7 @@ describe('BarcodeScanner', () => {
     await act(async () => {});
     expect(screen.getByText('Camera access is off')).toBeInTheDocument();
     expect(
-      screen.queryByText('Choose a photo instead'),
+      screen.queryByText('Choose from library'),
     ).not.toBeInTheDocument();
   });
 

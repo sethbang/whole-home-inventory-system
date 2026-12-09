@@ -468,7 +468,7 @@ describe('CameraCapture', () => {
       await act(async () => {});
       expect(screen.getByText('Camera access is off')).toBeInTheDocument();
       const files = [1, 2].map((i) => new File([`${i}`], `${i}.jpg`, { type: 'image/jpeg' }));
-      fireEvent.change(screen.getByLabelText('Choose a photo instead'), {
+      fireEvent.change(screen.getByLabelText('Choose from library'), {
         target: { files },
       });
       expect(screen.getAllByRole('button', { name: /^Remove photo/ })).toHaveLength(2);
@@ -486,7 +486,7 @@ describe('CameraCapture', () => {
       render(<CameraCapture onDone={vi.fn()} onClose={vi.fn()} />);
       await act(async () => {});
       const files = Array.from({ length: 12 }, (_, i) => new File([`${i}`], `${i}.jpg`));
-      fireEvent.change(screen.getByLabelText('Choose a photo instead'), {
+      fireEvent.change(screen.getByLabelText('Choose from library'), {
         target: { files },
       });
       expect(screen.getAllByRole('button', { name: /^Remove photo/ })).toHaveLength(10);
@@ -514,6 +514,131 @@ describe('CameraCapture', () => {
       expect(getUserMedia).toHaveBeenCalledTimes(2);
       expect(screen.queryByText('Camera access is off')).not.toBeInTheDocument();
       expect(shutter()).toBeDisabled();
+    });
+  });
+
+  describe('phone camera', () => {
+    // A touch screen: `capture` opens the phone's own camera there.
+    function touchScreen(touch = true) {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        value: vi.fn((query: string) => ({
+          matches: touch && query === '(pointer: coarse)',
+        })),
+      });
+    }
+
+    function liveCamera() {
+      const { stream, track } = fakeStream();
+      const getUserMedia = stubGetUserMedia(() => Promise.resolve(stream));
+      vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+      let n = 0;
+      globalThis.URL.createObjectURL = vi.fn(() => `blob:phone-${++n}`);
+      globalThis.URL.revokeObjectURL = vi.fn();
+      const openCamera = vi
+        .spyOn(HTMLInputElement.prototype, 'click')
+        .mockImplementation(() => {});
+      return { track, getUserMedia, openCamera };
+    }
+
+    const captureInput = (container: HTMLElement) =>
+      container.querySelector('input[capture]') as HTMLInputElement;
+
+    it('is offered on touch screens only', async () => {
+      touchScreen(false);
+      liveCamera();
+      const { unmount } = render(<CameraCapture onDone={vi.fn()} onClose={vi.fn()} />);
+      await act(async () => {});
+      expect(screen.queryByRole('button', { name: 'Use phone camera' })).toBeNull();
+      unmount();
+
+      touchScreen();
+      render(<CameraCapture onDone={vi.fn()} onClose={vi.fn()} />);
+      await act(async () => {});
+      expect(screen.getByRole('button', { name: 'Use phone camera' })).toBeInTheDocument();
+    });
+
+    it("turns WHIS's camera off and opens the phone camera", async () => {
+      touchScreen();
+      const { track, openCamera } = liveCamera();
+      const { container } = render(<CameraCapture onDone={vi.fn()} onClose={vi.fn()} />);
+      await act(async () => {});
+
+      fireEvent.click(screen.getByRole('button', { name: 'Use phone camera' }));
+
+      expect(track.stop).toHaveBeenCalled();
+      const input = captureInput(container);
+      expect(input).toHaveAttribute('capture', 'environment');
+      expect(input).toHaveAttribute('accept', 'image/*');
+      expect(input.multiple).toBe(false);
+      expect(openCamera.mock.contexts).toContain(input);
+      // Backing out of the phone camera lands here with nothing taken.
+      expect(
+        screen.getByRole('heading', { name: "Using your phone's camera" }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Back to WHIS camera' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    });
+
+    it('adds each phone-camera photo to the session', async () => {
+      touchScreen();
+      liveCamera();
+      const onDone = vi.fn();
+      const { container } = render(<CameraCapture onDone={onDone} onClose={vi.fn()} />);
+      await act(async () => {});
+      fireEvent.click(screen.getByRole('button', { name: 'Use phone camera' }));
+
+      const a = new File(['a'], 'a.jpg', { type: 'image/jpeg' });
+      fireEvent.change(captureInput(container), { target: { files: [a] } });
+      fireEvent.click(screen.getByRole('button', { name: 'Take another photo' }));
+      const b = new File(['b'], 'b.jpg', { type: 'image/jpeg' });
+      fireEvent.change(captureInput(container), { target: { files: [b] } });
+
+      expect(screen.getAllByRole('button', { name: /^Remove photo/ })).toHaveLength(2);
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(onDone).toHaveBeenCalledWith([a, b]);
+    });
+
+    it('goes back to the WHIS camera', async () => {
+      touchScreen();
+      const { getUserMedia } = liveCamera();
+      render(<CameraCapture onDone={vi.fn()} onClose={vi.fn()} />);
+      await act(async () => {});
+      fireEvent.click(screen.getByRole('button', { name: 'Use phone camera' }));
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Back to WHIS camera' }));
+      });
+
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('heading', { name: "Using your phone's camera" })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Take photo' })).toBeInTheDocument();
+    });
+
+    it('stops offering the phone camera at the limit', async () => {
+      touchScreen();
+      liveCamera();
+      const { container } = render(<CameraCapture onDone={vi.fn()} onClose={vi.fn()} />);
+      await act(async () => {});
+      fireEvent.click(screen.getByRole('button', { name: 'Use phone camera' }));
+      const files = Array.from({ length: 10 }, (_, i) => new File([`${i}`], `${i}.jpg`));
+      fireEvent.change(screen.getByLabelText('Choose from library'), { target: { files } });
+
+      expect(screen.getByRole('button', { name: 'Take another photo' })).toBeDisabled();
+      expect(captureInput(container)).toBeDisabled();
+    });
+
+    it('offers the phone camera on the camera-off screen', async () => {
+      touchScreen();
+      stubGetUserMedia(() => Promise.reject(new DOMException('no', 'NotAllowedError')));
+      const openCamera = vi
+        .spyOn(HTMLInputElement.prototype, 'click')
+        .mockImplementation(() => {});
+      const { container } = render(<CameraCapture onDone={vi.fn()} onClose={vi.fn()} />);
+      await act(async () => {});
+
+      fireEvent.click(screen.getByRole('button', { name: 'Take photo with phone camera' }));
+      expect(openCamera.mock.contexts).toContain(captureInput(container));
     });
   });
 });
