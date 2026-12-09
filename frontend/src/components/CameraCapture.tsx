@@ -125,8 +125,11 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
       const constraints = {
         video: {
           facingMode: 'environment',
-          width: isIOS ? { ideal: 1920, max: 1920 } : undefined,
-          height: isIOS ? { ideal: 1080, max: 1080 } : undefined,
+          // Ask everyone for 1080p: photos are cropped to the preview, so a
+          // small default stream would save small photos. `ideal` never
+          // fails; iOS keeps its cap so it doesn't pick a larger mode.
+          width: isIOS ? { ideal: 1920, max: 1920 } : { ideal: 1920 },
+          height: isIOS ? { ideal: 1080, max: 1080 } : { ideal: 1080 },
         },
       };
 

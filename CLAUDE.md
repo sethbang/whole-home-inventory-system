@@ -35,7 +35,7 @@ npm run dev             # starts Vite on :5173 (HTTPS). Cert generation now live
                         # container's bridge IP instead of the host's LAN IP.
 npm run build           # tsc --noEmit + vite build
 npm run lint            # eslint . (0 errors; CI blocks on errors)
-npm test                # vitest run (253 tests, all passing)
+npm test                # vitest run (254 tests, all passing)
 npm test -- src/path/to/file.test.tsx   # single test file
 npm run test:watch      # vitest in watch mode
 npm run codegen:api     # regenerate src/api/openapi.d.ts from the backend schema

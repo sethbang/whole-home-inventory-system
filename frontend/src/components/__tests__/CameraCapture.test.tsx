@@ -91,6 +91,25 @@ describe('CameraCapture', () => {
     expect(screen.getByText(/couldn't start the camera preview/i)).toBeInTheDocument();
   });
 
+  it('asks every device for a 1920x1080 camera picture', async () => {
+    // Photos are cropped to the preview, so a small default stream (often
+    // 640x480 off iOS) would save tiny photos.
+    const { stream } = fakeStream();
+    const getUserMedia = stubGetUserMedia(() => Promise.resolve(stream));
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+
+    render(<CameraCapture onDone={vi.fn()} onClose={vi.fn()} />);
+    await act(async () => {});
+
+    expect(getUserMedia).toHaveBeenCalledWith({
+      video: expect.objectContaining({
+        facingMode: 'environment',
+        width: expect.objectContaining({ ideal: 1920 }),
+        height: expect.objectContaining({ ideal: 1080 }),
+      }),
+    });
+  });
+
   it('turns the camera off when the preview never starts', async () => {
     // The blocked screen says the camera is off; the camera light and the
     // flashlight button must agree.

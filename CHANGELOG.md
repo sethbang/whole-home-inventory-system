@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at the top left, the flashlight at the top right.
 - **Saved photos match what the preview showed.** The camera crops each
   photo to the visible preview instead of saving the wider sensor frame.
+  Every device now asks for a 1920×1080 camera picture (previously only
+  iPhones did), so photos stay sharp after the crop.
 - **The scanner has a wider frame for barcodes** with a scanning line
   (still when reduced motion is on), buzzes on phones that support it, and
   shows the scanned code before closing.
