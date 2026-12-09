@@ -5,10 +5,16 @@ import { useObjectUrls } from '../../hooks/useObjectUrls';
 interface ShotStripProps {
   files: File[];
   onRemove: (index: number) => void;
+  /** Become a vertical, scrolling column when a phone is on its side. */
+  sideways?: boolean;
 }
 
 /** Thumbnails of the photos taken so far, each with a remove button. */
-export default function ShotStrip({ files, onRemove }: ShotStripProps) {
+export default function ShotStrip({
+  files,
+  onRemove,
+  sideways = false,
+}: ShotStripProps) {
   const urls = useObjectUrls(files);
 
   if (files.length === 0) return null;
@@ -16,7 +22,11 @@ export default function ShotStrip({ files, onRemove }: ShotStripProps) {
   return (
     <ul
       aria-label="Photos taken"
-      className="flex justify-center-safe gap-2 overflow-x-auto px-2 pt-2"
+      className={`flex justify-center-safe gap-2 overflow-x-auto px-2 pt-2 ${
+        sideways
+          ? 'side:max-h-full side:flex-col side:overflow-x-hidden side:overflow-y-auto side:pb-2'
+          : ''
+      }`}
     >
       {files.map((file, i) => (
         <li key={urls[i] ?? `${i}-${file.name}`} className="relative shrink-0">
