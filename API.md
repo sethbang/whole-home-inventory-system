@@ -1,6 +1,6 @@
 # WHIS API Documentation
 
-REST API reference for **WHIS 3.3.4**. All routes are mounted under `/api` in `backend/app/main.py`. Routers themselves do not carry the `/api` prefix — `main.py` adds it.
+REST API reference for **WHIS 3.4.0**. All routes are mounted under `/api` in `backend/app/main.py`. Routers themselves do not carry the `/api` prefix — `main.py` adds it.
 
 ## Base URL
 
@@ -426,7 +426,7 @@ Assist-only — Meta has no public listing API for individual sellers. Output is
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/health` | `{"status": "healthy", "version": "3.3.4"}` — unauthenticated |
+| `GET` | `/api/health` | `{"status": "healthy", "version": "3.4.0"}` — unauthenticated |
 | `OPTIONS` | `/{any}` | CORS preflight handler |
 
 ## Error responses
