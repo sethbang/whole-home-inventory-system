@@ -448,7 +448,7 @@ function DiscardPrompt({ count, onKeep, onDiscard }: DiscardPromptProps) {
   useDialogFocus(ref, null, { lockScroll: false, initialFocus: keepRef });
 
   return (
-    <div className="absolute inset-0 z-30 grid place-items-center bg-black/60 p-6">
+    <div className="absolute inset-0 z-40 grid place-items-center bg-black/60 p-6">
       <div
         ref={ref}
         role="alertdialog"
