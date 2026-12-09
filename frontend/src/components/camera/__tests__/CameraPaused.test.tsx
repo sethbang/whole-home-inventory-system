@@ -1,15 +1,16 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 
-import CameraBlocked from '../CameraBlocked';
+import CameraPaused from '../CameraPaused';
 
-describe('CameraBlocked', () => {
-  it('lists the steps and retries', () => {
+describe('CameraPaused', () => {
+  it('shows the heading, message and steps, and runs its buttons', () => {
     const onRetry = vi.fn();
     render(
-      <CameraBlocked
+      <CameraPaused
+        heading="Camera access is off"
         message="Camera access was denied."
         steps={['Open Settings', 'Allow the camera']}
-        onRetry={onRetry}
+        actions={[{ kind: 'button', label: 'Try again', onClick: onRetry, primary: true }]}
       />,
     );
     expect(
@@ -26,36 +27,40 @@ describe('CameraBlocked', () => {
   });
 
   it('leaves out the list when there are no steps', () => {
-    render(<CameraBlocked message="No camera." steps={[]} onRetry={() => {}} />);
+    render(<CameraPaused heading="h" message="No camera." actions={[]} />);
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
 
-  it('offers the photo library only when asked', () => {
-    const { rerender } = render(
-      <CameraBlocked message="m" steps={[]} onRetry={() => {}} />,
-    );
-    expect(
-      screen.queryByLabelText('Choose a photo instead'),
-    ).not.toBeInTheDocument();
-
-    const onChoosePhotos = vi.fn();
-    rerender(
-      <CameraBlocked
+  it('can show a button as unavailable', () => {
+    const onClick = vi.fn();
+    render(
+      <CameraPaused
+        heading="h"
         message="m"
-        steps={[]}
-        onRetry={() => {}}
-        onChoosePhotos={onChoosePhotos}
+        actions={[{ kind: 'button', label: 'Take another photo', onClick, disabled: true }]}
       />,
     );
-    const input = screen.getByLabelText(
-      'Choose a photo instead',
-    ) as HTMLInputElement;
+    expect(screen.getByRole('button', { name: 'Take another photo' })).toBeDisabled();
+  });
+
+  it('offers the photo library as a multi-file picker', () => {
+    const onChoose = vi.fn();
+    render(
+      <CameraPaused
+        heading="h"
+        message="m"
+        actions={[{ kind: 'library', label: 'Choose from library', onChoose }]}
+      />,
+    );
+    const input = screen.getByLabelText('Choose from library') as HTMLInputElement;
     expect(input).toHaveAttribute('type', 'file');
     expect(input).toHaveAttribute('accept', 'image/*');
+    // The library picker must not jump straight to the camera.
+    expect(input).not.toHaveAttribute('capture');
     expect(input.multiple).toBe(true);
     const a = new File(['a'], 'a.jpg', { type: 'image/jpeg' });
     const b = new File(['b'], 'b.jpg', { type: 'image/jpeg' });
     fireEvent.change(input, { target: { files: [a, b] } });
-    expect(onChoosePhotos).toHaveBeenCalledWith([a, b]);
+    expect(onChoose).toHaveBeenCalledWith([a, b]);
   });
 });

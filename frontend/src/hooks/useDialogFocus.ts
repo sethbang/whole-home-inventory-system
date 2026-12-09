@@ -5,7 +5,11 @@ const FOCUSABLE =
   'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function focusables(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE));
+  // tabindex="-1" takes anything out of the Tab order, inputs included
+  // (e.g. the camera's hidden phone-camera input).
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+    (el) => el.getAttribute('tabindex') !== '-1',
+  );
 }
 
 interface Scope {

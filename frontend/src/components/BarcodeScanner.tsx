@@ -3,7 +3,7 @@ import { CheckIcon } from '@heroicons/react/24/solid';
 import { BrowserMultiFormatReader, Result } from '@zxing/library';
 
 import CameraShell from './camera/CameraShell';
-import CameraBlocked from './camera/CameraBlocked';
+import CameraPaused from './camera/CameraPaused';
 import { useTorch } from '../hooks/useTorch';
 import {
   currentCameraEnv,
@@ -187,10 +187,11 @@ export default function BarcodeScanner({ onBarcodeScan, onClose }: BarcodeScanne
       }
     >
       {blocked ? (
-        <CameraBlocked
+        <CameraPaused
+          heading="Camera access is off"
           message={blocked.message}
           steps={blocked.steps}
-          onRetry={retry}
+          actions={[{ kind: 'button', label: 'Try again', onClick: retry, primary: true }]}
         />
       ) : (
         <>

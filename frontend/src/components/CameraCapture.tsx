@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import CameraShell from './camera/CameraShell';
-import CameraBlocked from './camera/CameraBlocked';
+import { DevicePhoneMobileIcon } from '@heroicons/react/24/outline';
+
+import CameraPaused, { type PausedAction } from './camera/CameraPaused';
 import ShotStrip from './camera/ShotStrip';
+import { roundButton } from './camera/styles';
 import { useTorch } from '../hooks/useTorch';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { coverCrop } from '../lib/coverCrop';
@@ -34,6 +37,11 @@ interface CameraCaptureProps {
   onClose: () => void;
 }
 
+// The live camera isn't running: access is off, or photos are coming from
+// the phone's own camera. One state, so the screen, the top bar's colours
+// and the footer always agree.
+type Paused = { kind: 'blocked'; info: CameraErrorInfo } | { kind: 'phone' };
+
 const plural = (n: number) => `${n} photo${n === 1 ? '' : 's'}`;
 
 export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
@@ -44,7 +52,16 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
   const streamRef = useRef<MediaStream | null>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const torch = useTorch(stream);
-  const [blocked, setBlocked] = useState<CameraErrorInfo | null>(null);
+  const [paused, setPaused] = useState<Paused | null>(null);
+  const usingPhoneCamera = paused?.kind === 'phone';
+  // `capture` opens the phone's camera on touch screens; elsewhere it's
+  // ignored and would just be a file picker, so the option is hidden.
+  const [touchScreen] = useState(
+    () => window.matchMedia?.('(pointer: coarse)')?.matches ?? false,
+  );
+  // Mounted for the whole session (not inside a screen that swaps), so
+  // its change event arrives after the phone's camera closes.
+  const captureInputRef = useRef<HTMLInputElement>(null);
   // Bumped by "Try again" to ask for the camera once more.
   const [retryKey, setRetryKey] = useState(0);
   // The preview has a picture size, so a capture can't come out empty.
@@ -116,7 +133,10 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
 
   const startCamera = useCallback(async (isActive: IsActive) => {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setBlocked(describeCameraError(cameraUnsupportedError(), currentCameraEnv()));
+      setPaused({
+        kind: 'blocked',
+        info: describeCameraError(cameraUnsupportedError(), currentCameraEnv()),
+      });
       return;
     }
 
@@ -156,7 +176,10 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
             // Release the camera so its light and the flashlight button
             // match the "camera is off" screen.
             stopCamera();
-            setBlocked({ message: "Couldn't start the camera preview.", steps: [] });
+            setPaused({
+              kind: 'blocked',
+              info: { message: "Couldn't start the camera preview.", steps: [] },
+            });
           }
         };
         if (videoRef.current) {
@@ -174,7 +197,10 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
       await waitForVideo();
     } catch (err) {
       if (!isActive()) return;
-      setBlocked(describeCameraError(err, currentCameraEnv()));
+      setPaused({
+        kind: 'blocked',
+        info: describeCameraError(err, currentCameraEnv()),
+      });
     }
   }, [stopCamera]);
 
@@ -196,7 +222,10 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
         if (!isActive()) return;
         const name = (err as { name?: string } | null)?.name;
         if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-          setBlocked(describeCameraError(err, env));
+          setPaused({
+            kind: 'blocked',
+            info: describeCameraError(err, env),
+          });
         } else {
           await startCamera(isActive);
         }
@@ -206,13 +235,15 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
   );
 
   useEffect(() => {
+    // The phone's camera is in use: leave ours off until "Back".
+    if (usingPhoneCamera) return;
     let active = true;
     requestCameraPermission(() => active);
     return () => {
       active = false;
       stopCamera();
     };
-  }, [requestCameraPermission, stopCamera, retryKey]);
+  }, [requestCameraPermission, stopCamera, retryKey, usingPhoneCamera]);
 
   const atLimit = shots.length + pending >= MAX_SHOTS;
 
@@ -303,10 +334,71 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
     updateShots([...shotsRef.current, ...files.slice(0, room)]);
   };
 
+  const openPhoneCamera = () => {
+    // Two apps can't share the iPhone camera, so ours goes off first. The
+    // input opens synchronously, inside the tap, or iOS ignores it.
+    stopCamera();
+    setReady(false);
+    setPaused({ kind: 'phone' });
+    captureInputRef.current?.click();
+  };
+
+  const takePhoneShot = () => captureInputRef.current?.click();
+
   const retry = () => {
-    setBlocked(null);
+    setPaused(null);
     setReady(false);
     setRetryKey((k) => k + 1);
+  };
+
+  const library: PausedAction = {
+    kind: 'library',
+    label: 'Choose from library',
+    onChoose: choosePhotos,
+  };
+
+  // What the paused screen shows. Plain values, not functions called
+  // during render, so the refs behind the handlers are only read on tap.
+  const blockedInfo = paused?.kind === 'blocked' ? paused.info : null;
+  const blockedScreen = {
+    heading: 'Camera access is off',
+    message: blockedInfo?.message ?? '',
+    steps: blockedInfo?.steps ?? [],
+    icon: 'off' as const,
+    actions: [
+      { kind: 'button', label: 'Try again', onClick: retry, primary: true },
+      ...(touchScreen
+        ? [
+            {
+              kind: 'button',
+              label: 'Take photo with phone camera',
+              onClick: openPhoneCamera,
+              disabled: atLimit,
+            } satisfies PausedAction,
+          ]
+        : []),
+      library,
+    ] satisfies PausedAction[],
+  };
+
+  const some = shots.length > 0;
+  const phoneScreen = {
+    heading: "Using your phone's camera",
+    message: some
+      ? 'Take another, or tap Done to add them.'
+      : "Take a photo with your phone's camera, or choose some from your library.",
+    icon: 'phone' as const,
+    actions: [
+      {
+        kind: 'button',
+        label: some ? 'Take another photo' : 'Take a photo',
+        onClick: takePhoneShot,
+        primary: true,
+        disabled: atLimit,
+      },
+      library,
+      { kind: 'button', label: 'Back to WHIS camera', onClick: retry },
+    ] satisfies PausedAction[],
   };
 
   const markReady = () => {
@@ -335,7 +427,20 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
       title="Take photos"
       onRequestClose={requestClose}
       torch={torch}
-      themed={blocked !== null}
+      themed={paused !== null}
+      topAction={
+        touchScreen && !paused ? (
+          <button
+            type="button"
+            aria-label="Use phone camera"
+            onClick={openPhoneCamera}
+            disabled={atLimit}
+            className={`${roundButton} disabled:opacity-40`}
+          >
+            <DevicePhoneMobileIcon className="h-5 w-5" aria-hidden="true" />
+          </button>
+        ) : undefined
+      }
       footerSide
       overlay={
         confirming ? (
@@ -347,7 +452,7 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
         ) : undefined
       }
       footer={
-        blocked ? undefined : (
+        paused ? undefined : (
           // Sideways: thumbnails in a column, then count / shutter / Done
           // stacked down the right edge.
           <div className="side:flex side:h-full side:items-stretch side:gap-3">
@@ -387,20 +492,21 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
         )
       }
     >
-      {blocked ? (
-        <CameraBlocked
-          message={blocked.message}
-          steps={blocked.steps}
-          onRetry={retry}
-          onChoosePhotos={choosePhotos}
+      {paused ? (
+        <CameraPaused
+          {...(paused.kind === 'blocked' ? blockedScreen : phoneScreen)}
           footer={
             shots.length > 0 ? (
               // Pinned to the bottom so chosen photos and Done stay in
               // view when the steps scroll (e.g. a phone on its side).
-              <div className="sticky -bottom-10 -mx-6 mt-6 border-t border-line bg-surface px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
-                <ShotStrip files={shots} onRemove={removeShot} />
-                {limitNote}
-                <div className="mt-3 grid grid-cols-[1fr_auto] items-center">
+              // Sideways it's one row (photos, then count and Done) so the
+              // actions above stay in view.
+              <div className="sticky -bottom-10 -mx-6 mt-6 border-t border-line bg-surface px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 side:mt-3 side:flex side:items-center side:gap-4 side:pt-2">
+                <div className="min-w-0 side:flex-1">
+                  <ShotStrip files={shots} onRemove={removeShot} />
+                  {limitNote}
+                </div>
+                <div className="mt-3 grid grid-cols-[1fr_auto] items-center side:mt-0 side:shrink-0 side:gap-3">
                   <span className="text-[13px] text-muted">{plural(shots.length)}</span>
                   {doneButton}
                 </div>
@@ -429,6 +535,22 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
         </>
       )}
       <canvas ref={canvasRef} className="hidden" />
+      <input
+        ref={captureInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        disabled={atLimit}
+        tabIndex={-1}
+        aria-hidden="true"
+        className="sr-only"
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          // Clear so the next photo fires a change even if it's identical.
+          event.target.value = '';
+          if (files.length > 0) choosePhotos(files);
+        }}
+      />
     </CameraShell>
   );
 }

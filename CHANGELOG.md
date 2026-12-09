@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line and a message saying how many failed if any do.
 - **Closing the camera with photos asks first.** × or Escape shows
   "Discard N photos?" with Keep shooting as the default.
+- **Use your phone's own camera instead.** On phones and tablets the
+  camera has a "Use phone camera" button next to the flashlight. It opens
+  the phone's built-in camera; each photo comes back to a screen with
+  "Take another photo", "Choose from library", "Back to WHIS camera" and
+  Done, and still counts towards the 10-photo limit. Handy when Safari's
+  toolbar takes up the screen. The camera-off screen offers it too, and
+  "Choose a photo instead" is now "Choose from library".
 - **A clearer screen when camera access is off.** It explains how to turn
   the camera back on for your device and browser (iPhone home-screen app,
   Safari, Chrome on iPhone, or the address bar elsewhere), has a Try again

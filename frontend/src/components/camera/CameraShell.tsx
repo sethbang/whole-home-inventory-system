@@ -11,6 +11,8 @@ export interface CameraShellProps {
    *  whether to close straight away or ask first. */
   onRequestClose: () => void;
   torch: { supported: boolean; on: boolean; toggle: () => void };
+  /** An extra round button in the top bar, left of the flashlight. */
+  topAction?: ReactNode;
   /** Controls in the bottom bar. */
   footer?: ReactNode;
   /** Move the footer to a column on the right edge when a phone is on its
@@ -34,6 +36,7 @@ export default function CameraShell({
   title,
   onRequestClose,
   torch,
+  topAction,
   footer,
   footerSide = false,
   overlay,
@@ -67,7 +70,8 @@ export default function CameraShell({
             the footer, which runs full height when a phone is sideways and
             would otherwise cover the flashlight button. */}
         <div
-          className={`absolute inset-x-0 top-0 z-30 flex items-center justify-between px-3.5 pt-3 ${
+          // Three columns keep the title centred whatever sits either side.
+          className={`absolute inset-x-0 top-0 z-30 grid grid-cols-[1fr_auto_1fr] items-center px-3.5 pt-3 ${
             themed
               ? 'bg-surface pb-3'
               : 'bg-gradient-to-b from-black/60 to-transparent pb-6'
@@ -77,7 +81,7 @@ export default function CameraShell({
             type="button"
             aria-label="Close"
             onClick={onRequestClose}
-            className={themed ? roundButtonThemed : roundButton}
+            className={`justify-self-start ${themed ? roundButtonThemed : roundButton}`}
           >
             <XMarkIcon className="h-5 w-5" />
           </button>
@@ -91,11 +95,15 @@ export default function CameraShell({
           >
             {title}
           </h2>
-          {torch.supported ? (
-            <TorchButton on={torch.on} onToggle={torch.toggle} />
-          ) : (
-            <span className="h-10 w-10" aria-hidden="true" />
-          )}
+          <div className="flex items-center gap-2 justify-self-end">
+            {topAction}
+            {torch.supported ? (
+              <TorchButton on={torch.on} onToggle={torch.toggle} />
+            ) : (
+              // Keeps the bar's height when there's nothing on the right.
+              !topAction && <span className="h-10 w-10" aria-hidden="true" />
+            )}
+          </div>
         </div>
 
         <div className="absolute inset-0">{children}</div>
