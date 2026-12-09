@@ -226,4 +226,87 @@ describe('BarcodeScanner', () => {
     await act(async () => {});
     expect(screen.queryByRole('button', { name: /flashlight/i })).toBeNull();
   });
+  it('shows the scanned number and a success state before closing', async () => {
+    vi.useFakeTimers();
+    const { stream } = fakeStream();
+    stubGetUserMedia(() => Promise.resolve(stream));
+    render(<BarcodeScanner onClose={vi.fn()} onBarcodeScan={vi.fn()} />);
+    await act(async () => {});
+
+    expect(
+      screen.getByRole('dialog', { name: 'Scan barcode' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Line up the barcode inside the frame'),
+    ).toBeInTheDocument();
+
+    act(() => reader.emit('0123456789012'));
+    expect(screen.getByRole('status')).toHaveTextContent('0123456789012');
+  });
+
+  it('vibrates on a successful scan where supported', async () => {
+    const vibrate = vi.fn();
+    Object.defineProperty(navigator, 'vibrate', {
+      configurable: true,
+      value: vibrate,
+    });
+    const { stream } = fakeStream();
+    stubGetUserMedia(() => Promise.resolve(stream));
+    render(<BarcodeScanner onClose={vi.fn()} onBarcodeScan={vi.fn()} />);
+    await act(async () => {});
+
+    act(() => reader.emit('A'));
+    expect(vibrate).toHaveBeenCalledTimes(1);
+    expect(vibrate).toHaveBeenCalledWith(60);
+    delete (navigator as { vibrate?: unknown }).vibrate;
+  });
+
+  it('shows the blocked screen when camera access is refused and retries', async () => {
+    const { stream } = fakeStream();
+    const getUserMedia = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException('no', 'NotAllowedError'))
+      .mockResolvedValue(stream);
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia },
+    });
+    render(<BarcodeScanner onClose={vi.fn()} onBarcodeScan={vi.fn()} />);
+    await act(async () => {});
+
+    expect(
+      screen.getByRole('heading', { name: 'Camera access is off' }),
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    });
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(
+      screen.queryByRole('heading', { name: 'Camera access is off' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('offers no photo-library fallback', async () => {
+    stubGetUserMedia(() =>
+      Promise.reject(new DOMException('no', 'NotAllowedError')),
+    );
+    render(<BarcodeScanner onClose={vi.fn()} onBarcodeScan={vi.fn()} />);
+    await act(async () => {});
+    expect(screen.getByText('Camera access is off')).toBeInTheDocument();
+    expect(
+      screen.queryByText('Choose a photo instead'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('closes on Escape and stops the camera', async () => {
+    const { stream, track } = fakeStream();
+    stubGetUserMedia(() => Promise.resolve(stream));
+    const onClose = vi.fn();
+    render(<BarcodeScanner onClose={onClose} onBarcodeScan={vi.fn()} />);
+    await act(async () => {});
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(track.stop).toHaveBeenCalled();
+  });
 });

@@ -28,6 +28,15 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Camera dialogs: a centred window only when the screen is wide AND tall.
+   A phone on its side (e.g. 844x390) is wide but short, so it stays full
+   screen. */
+@custom-variant win {
+  @media (width >= 40rem) and (height >= 37.5rem) {
+    @slot;
+  }
+}
+
 @theme {
   --color-primary: #0284c7;
   --color-primary-hover: #0369a1;
@@ -167,4 +176,15 @@ input::placeholder,
 textarea::placeholder {
   color: var(--color-subtle);
   opacity: 1;
+}
+
+/* Barcode scanner: the line that sweeps the frame (motion-safe only). */
+@keyframes scan-sweep {
+  0%,
+  100% {
+    top: 14%;
+  }
+  50% {
+    top: 86%;
+  }
 }

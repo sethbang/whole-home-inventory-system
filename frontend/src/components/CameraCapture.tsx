@@ -1,8 +1,17 @@
-import React, { useCallback, useRef, useState } from 'react';
-import { XMarkIcon, CameraIcon } from '@heroicons/react/24/outline';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
-import TorchButton from './TorchButton';
+import CameraShell from './camera/CameraShell';
+import CameraBlocked from './camera/CameraBlocked';
+import ShotStrip from './camera/ShotStrip';
 import { useTorch } from '../hooks/useTorch';
+import { useDialogFocus } from '../hooks/useDialogFocus';
+import { coverCrop } from '../lib/coverCrop';
+import {
+  cameraUnsupportedError,
+  currentCameraEnv,
+  describeCameraError,
+  type CameraErrorInfo,
+} from '../lib/cameraErrors';
 
 // Each camera open gets its own liveness check, so a stream or retry that
 // outlives the dialog (closed mid permission prompt, StrictMode remount)
@@ -14,18 +23,20 @@ type IsActive = () => boolean;
 const PLAY_RETRY_MS = 100;
 const MAX_PLAY_ATTEMPTS = 20;
 
+/** Photos per camera session; keeps the uploads after a save reasonable. */
+export const MAX_SHOTS = 10;
+const LIMIT_NOTE = '10 photos is the limit. Tap Done to add them.';
+const FLASH_MS = 120;
+
 interface CameraCaptureProps {
-  onCapture: (file: File) => void;
+  /** Every kept photo, once, when the user taps Done. */
+  onDone: (files: File[]) => void;
   onClose: () => void;
 }
 
-// Safari's non-standard ``navigator.standalone`` isn't in the DOM typedef;
-// narrow the feature test without reaching for `any`.
-interface SafariStandaloneNavigator {
-  standalone?: boolean;
-}
+const plural = (n: number) => `${n} photo${n === 1 ? '' : 's'}`;
 
-export default function CameraCapture({ onCapture, onClose }: CameraCaptureProps) {
+export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // Hold the stream in a ref so stopCamera has stable identity and the
@@ -33,17 +44,52 @@ export default function CameraCapture({ onCapture, onClose }: CameraCaptureProps
   const streamRef = useRef<MediaStream | null>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const torch = useTorch(stream);
-  const [error, setError] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState<CameraErrorInfo | null>(null);
+  // Bumped by "Try again" to ask for the camera once more.
+  const [retryKey, setRetryKey] = useState(0);
+  // The preview has a picture size, so a capture can't come out empty.
+  const [ready, setReady] = useState(false);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [flash, setFlash] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
-  const isIOSPWA = () => {
-    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
-    const nav = window.navigator as Navigator & SafariStandaloneNavigator;
-    const isStandalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      nav.standalone === true ||
-      document.referrer.includes('ios-app://');
-    return isIOS && isStandalone;
+  // Shots and in-flight captures are kept in refs as well as state: the
+  // limit check and Done must see captures that finished since the last
+  // render, and toBlob callbacks can land in any order.
+  const [shots, setShots] = useState<File[]>([]);
+  const shotsRef = useRef<File[]>([]);
+  const [pending, setPending] = useState(0);
+  const pendingRef = useRef(0);
+  // Done was tapped while captures were still encoding.
+  const [finishing, setFinishing] = useState(false);
+  const finishingRef = useRef(false);
+  // Discarded, done or unmounted: late captures are dropped.
+  const endedRef = useRef(false);
+  const seqRef = useRef(0);
+  const onDoneRef = useRef(onDone);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onDoneRef.current = onDone;
+    onCloseRef.current = onClose;
+  }, [onDone, onClose]);
+
+  useEffect(() => {
+    endedRef.current = false;
+    return () => {
+      endedRef.current = true;
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    };
+  }, []);
+
+  const updateShots = (next: File[]) => {
+    shotsRef.current = next;
+    setShots(next);
+  };
+  const updatePending = (next: number) => {
+    pendingRef.current = next;
+    setPending(next);
   };
 
   const stopCamera = useCallback(() => {
@@ -58,25 +104,35 @@ export default function CameraCapture({ onCapture, onClose }: CameraCaptureProps
     }
   }, []);
 
+  /** Hands back the kept photos exactly once (or closes if there are none). */
+  const finish = useCallback(() => {
+    if (endedRef.current) return;
+    endedRef.current = true;
+    stopCamera();
+    const files = shotsRef.current;
+    if (files.length > 0) onDoneRef.current(files);
+    else onCloseRef.current();
+  }, [stopCamera]);
+
   const startCamera = useCallback(async (isActive: IsActive) => {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setError('Camera access is not supported in this browser.');
+      setBlocked(describeCameraError(cameraUnsupportedError(), currentCameraEnv()));
       return;
     }
 
     try {
       const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
-
-      // For iOS PWA, we need to ensure we're using the right constraints
       const constraints = {
         video: {
           facingMode: 'environment',
-          width: isIOS ? { ideal: 1920, max: 1920 } : undefined,
-          height: isIOS ? { ideal: 1080, max: 1080 } : undefined,
-        }
+          // Ask everyone for 1080p: photos are cropped to the preview, so a
+          // small default stream would save small photos. `ideal` never
+          // fails; iOS keeps its cap so it doesn't pick a larger mode.
+          width: isIOS ? { ideal: 1920, max: 1920 } : { ideal: 1920 },
+          height: isIOS ? { ideal: 1080, max: 1080 } : { ideal: 1080 },
+        },
       };
 
-      // Try to get camera access
       const mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
       if (!isActive()) {
         mediaStream.getTracks().forEach((track) => track.stop());
@@ -97,9 +153,10 @@ export default function CameraCapture({ onCapture, onClose }: CameraCaptureProps
           if (attempts < MAX_PLAY_ATTEMPTS) {
             retryTimerRef.current = setTimeout(waitForVideo, PLAY_RETRY_MS);
           } else {
-            setError(
-              "Couldn't start the camera preview. Close this dialog and try again.",
-            );
+            // Release the camera so its light and the flashlight button
+            // match the "camera is off" screen.
+            stopCamera();
+            setBlocked({ message: "Couldn't start the camera preview.", steps: [] });
           }
         };
         if (videoRef.current) {
@@ -117,186 +174,289 @@ export default function CameraCapture({ onCapture, onClose }: CameraCaptureProps
       await waitForVideo();
     } catch (err) {
       if (!isActive()) return;
-      const error = err as Error;
-      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
-      const isChrome = /CriOS/.test(navigator.userAgent);
-      const isPWA = isIOSPWA();
-      
-      if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
-        if (isIOS) {
-          if (isPWA) {
-            setError(
-              'Camera access was denied. Please close this app completely, go to iOS Settings > WHIS > Camera, enable access, then reopen the app.'
-            );
-          } else if (isChrome) {
-            setError(
-              'Camera access was denied. To enable: Go to iOS Settings > Chrome > Camera, then allow access for this site.'
-            );
-          } else {
-            setError(
-              'Camera access was denied. For local development, make sure to use https:// or enable camera access in iOS Settings > Safari > Camera, then allow access for this site.'
-            );
-          }
-        } else {
-          setError(
-            'Camera access was denied. Please allow camera access when prompted.'
-          );
-        }
-      } else {
-        setError('Unable to access camera. Please make sure your device has a working camera.');
-      }
+      setBlocked(describeCameraError(err, currentCameraEnv()));
     }
-  }, []);
+  }, [stopCamera]);
 
-  const handleCapture = () => {
-    if (videoRef.current && canvasRef.current) {
-      const video = videoRef.current;
-      const canvas = canvasRef.current;
-      const context = canvas.getContext('2d');
-
-      if (context) {
-        // Set canvas dimensions to match video
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-
-        // Draw the current video frame
-        context.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-        // Convert to file
-        canvas.toBlob((blob) => {
-          if (blob) {
-            const file = new File([blob], `camera-capture-${Date.now()}.jpg`, {
-              type: 'image/jpeg',
-            });
-            onCapture(file);
-            stopCamera();
-            onClose();
-          }
-        }, 'image/jpeg');
+  const requestCameraPermission = useCallback(
+    async (isActive: IsActive) => {
+      const env = currentCameraEnv();
+      const isIOSApp = /iPad|iPhone|iPod/.test(env.userAgent) && env.standalone;
+      if (!isIOSApp) {
+        await startCamera(isActive);
+        return;
       }
-    }
-  };
-
-  const requestCameraPermission = useCallback(async (isActive: IsActive) => {
-    // For iOS PWA, we need to request permissions differently
-    if (isIOSPWA()) {
+      // The installed iPhone app needs a throwaway stream first to raise
+      // the permission prompt.
       try {
-        // Try to get a temporary stream just to trigger the permission prompt
         const tempStream = await navigator.mediaDevices.getUserMedia({ video: true });
-        tempStream.getTracks().forEach(track => track.stop());
-        // If we get here, permission was granted, so start the real camera
+        tempStream.getTracks().forEach((track) => track.stop());
         await startCamera(isActive);
       } catch (err) {
         if (!isActive()) return;
-        // If permission was denied, show PWA-specific instructions
-        const error = err as Error;
-        if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
-          setError(
-            'Camera access was denied. Please close this app completely, go to iOS Settings > WHIS > Camera, enable access, then reopen the app.'
-          );
+        const name = (err as { name?: string } | null)?.name;
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+          setBlocked(describeCameraError(err, env));
         } else {
-          await startCamera(isActive); // Try regular camera start for other errors
+          await startCamera(isActive);
         }
       }
-    } else {
-      // For non-PWA, start camera normally
-      await startCamera(isActive);
-    }
-  }, [startCamera]);
+    },
+    [startCamera],
+  );
 
-  React.useEffect(() => {
+  useEffect(() => {
     let active = true;
     requestCameraPermission(() => active);
     return () => {
       active = false;
       stopCamera();
     };
-  }, [requestCameraPermission, stopCamera]);
+  }, [requestCameraPermission, stopCamera, retryKey]);
+
+  const atLimit = shots.length + pending >= MAX_SHOTS;
+
+  const handleCapture = () => {
+    if (endedRef.current || finishingRef.current) return;
+    if (shotsRef.current.length + pendingRef.current >= MAX_SHOTS) return;
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas || video.videoWidth === 0 || video.videoHeight === 0) {
+      return;
+    }
+    // Save what the preview shows: object-cover crops the camera frame to
+    // the shape of the screen.
+    const { sx, sy, sw, sh } = coverCrop(
+      video.videoWidth,
+      video.videoHeight,
+      video.clientWidth,
+      video.clientHeight,
+    );
+    canvas.width = sw;
+    canvas.height = sh;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    context.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
+
+    updatePending(pendingRef.current + 1);
+    setFlash(true);
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = setTimeout(() => setFlash(false), FLASH_MS);
+
+    canvas.toBlob(
+      (blob) => {
+        if (endedRef.current) return;
+        const left = pendingRef.current - 1;
+        updatePending(left);
+        if (blob) {
+          seqRef.current += 1;
+          const file = new File(
+            [blob],
+            `camera-${Date.now()}-${seqRef.current}.jpg`,
+            { type: 'image/jpeg' },
+          );
+          updateShots([...shotsRef.current, file]);
+        }
+        if (finishingRef.current && left === 0) finish();
+      },
+      'image/jpeg',
+      0.92,
+    );
+  };
+
+  const handleDone = () => {
+    if (pendingRef.current > 0) {
+      finishingRef.current = true;
+      setFinishing(true);
+      return;
+    }
+    finish();
+  };
+
+  const close = () => {
+    stopCamera();
+    onClose();
+  };
+
+  const discard = () => {
+    endedRef.current = true;
+    close();
+  };
+
+  // ×, Escape and backdrop clicks all come here. With photos, ask first;
+  // with the question showing, they mean "keep shooting".
+  const requestClose = () => {
+    if (confirming) {
+      setConfirming(false);
+      return;
+    }
+    if (shotsRef.current.length + pendingRef.current > 0) setConfirming(true);
+    else close();
+  };
+
+  const removeShot = (index: number) =>
+    updateShots(shotsRef.current.filter((_, i) => i !== index));
+
+  const choosePhotos = (files: File[]) => {
+    const room = MAX_SHOTS - shotsRef.current.length - pendingRef.current;
+    if (room <= 0) return;
+    updateShots([...shotsRef.current, ...files.slice(0, room)]);
+  };
+
+  const retry = () => {
+    setBlocked(null);
+    setReady(false);
+    setRetryKey((k) => k + 1);
+  };
+
+  const markReady = () => {
+    const video = videoRef.current;
+    setReady(!!video && video.videoWidth > 0 && video.videoHeight > 0);
+  };
+
+  const limitNote =
+    shots.length >= MAX_SHOTS ? (
+      <p className="mt-2 text-center text-[13px]">{LIMIT_NOTE}</p>
+    ) : null;
+
+  const doneButton = (
+    <button
+      type="button"
+      onClick={handleDone}
+      disabled={finishing}
+      className="touch-manipulation justify-self-end rounded-full bg-primary px-[18px] py-2.5 text-[15px] font-semibold text-white hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-60"
+    >
+      Done
+    </button>
+  );
 
   return (
-    <div className="fixed inset-0 bg-overlay bg-opacity-75 z-50 flex items-center justify-center p-4">
-      <div className="bg-surface-raised rounded-lg shadow-xl max-w-lg w-full overflow-hidden">
-        <div className="p-4 flex justify-between items-center border-b">
-          <h3 className="text-lg font-medium">Take Photo</h3>
-          <button
-            type="button"
-            onClick={() => {
-              stopCamera();
-              onClose();
-            }}
-            aria-label="Close camera"
-            className="text-subtle hover:text-subtle"
-          >
-            <XMarkIcon className="h-6 w-6" />
-          </button>
-        </div>
-
-        <div className="relative aspect-[4/3] bg-overlay">
-          {error ? (
-            <div className="absolute inset-0 flex items-center justify-center text-white text-center p-4">
-              <div className="max-w-sm">
-                <p className="mb-4">{error}</p>
-                {error.includes('Camera access was denied') && (
-                  <div className="text-sm opacity-80">
-                    <p className="mb-2">Steps to enable:</p>
-                    {error.includes('WHIS > Camera') ? (
-                      <ol className="list-decimal list-inside text-left">
-                        <li>Close this app completely (swipe up to remove)</li>
-                        <li>Open iOS Settings</li>
-                        <li>Scroll down to WHIS</li>
-                        <li>Tap Camera</li>
-                        <li>Enable camera access</li>
-                        <li>Reopen the app</li>
-                      </ol>
-                    ) : error.includes('Chrome') ? (
-                      <ol className="list-decimal list-inside text-left">
-                        <li>Open iOS Settings</li>
-                        <li>Scroll down to Chrome</li>
-                        <li>Tap Camera</li>
-                        <li>Find this website and select "Allow"</li>
-                        <li>Return here and refresh the page</li>
-                      </ol>
-                    ) : error.includes('Safari') ? (
-                      <ol className="list-decimal list-inside text-left">
-                        <li>Open iOS Settings</li>
-                        <li>Scroll down to Safari</li>
-                        <li>Tap Camera</li>
-                        <li>Find this website and select "Allow"</li>
-                        <li>Return here and refresh the page</li>
-                      </ol>
-                    ) : (
-                      <p>When prompted, click "Allow" to give this site access to your camera.</p>
-                    )}
-                  </div>
-                )}
-              </div>
+    <CameraShell
+      title="Take photos"
+      onRequestClose={requestClose}
+      torch={torch}
+      themed={blocked !== null}
+      overlay={
+        confirming ? (
+          <DiscardPrompt
+            count={shots.length + pending}
+            onKeep={() => setConfirming(false)}
+            onDiscard={discard}
+          />
+        ) : undefined
+      }
+      footer={
+        blocked ? undefined : (
+          <>
+            <ShotStrip files={shots} onRemove={removeShot} />
+            {limitNote}
+            <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center">
+              <span className="justify-self-start text-[13px] text-gray-300">
+                {shots.length > 0 ? plural(shots.length) : ''}
+              </span>
+              <button
+                type="button"
+                aria-label="Take photo"
+                onClick={handleCapture}
+                disabled={!ready || atLimit || finishing}
+                className="grid h-[74px] w-[74px] touch-manipulation place-items-center rounded-full border-4 border-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black disabled:opacity-40"
+              >
+                <span className="h-[58px] w-[58px] rounded-full bg-white" />
+              </button>
+              {doneButton}
             </div>
-          ) : (
-            <video
-              ref={videoRef}
-              autoPlay
-              playsInline
-              muted // Required for iOS autoplay
-              controls={false}
-              // Rear camera: shown as-is. Mirroring only suits a selfie
-              // view and made labels in the shot read backwards.
-              className="absolute inset-0 w-full h-full object-cover"
-            />
+          </>
+        )
+      }
+    >
+      {blocked ? (
+        <CameraBlocked
+          message={blocked.message}
+          steps={blocked.steps}
+          onRetry={retry}
+          onChoosePhotos={choosePhotos}
+          footer={
+            shots.length > 0 ? (
+              // Pinned to the bottom so chosen photos and Done stay in
+              // view when the steps scroll (e.g. a phone on its side).
+              <div className="sticky -bottom-10 -mx-6 mt-6 border-t border-line bg-surface px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+                <ShotStrip files={shots} onRemove={removeShot} />
+                {limitNote}
+                <div className="mt-3 grid grid-cols-[1fr_auto] items-center">
+                  <span className="text-[13px] text-muted">{plural(shots.length)}</span>
+                  {doneButton}
+                </div>
+              </div>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted // Required for iOS autoplay
+            controls={false}
+            onLoadedMetadata={markReady}
+            onResize={markReady}
+            onPlaying={markReady}
+            // Rear camera: shown as-is. Mirroring only suits a selfie
+            // view and made labels in the shot read backwards.
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+          {flash && (
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-white/55" />
           )}
-        </div>
+        </>
+      )}
+      <canvas ref={canvasRef} className="hidden" />
+    </CameraShell>
+  );
+}
 
-        <canvas ref={canvasRef} className="hidden" />
+interface DiscardPromptProps {
+  count: number;
+  onKeep: () => void;
+  onDiscard: () => void;
+}
 
-        <div className="p-4 flex items-center justify-center gap-3">
-          {torch.supported && <TorchButton on={torch.on} onToggle={torch.toggle} />}
+/** "Discard N photos?", drawn inside the camera dialog (never confirm()). */
+function DiscardPrompt({ count, onKeep, onDiscard }: DiscardPromptProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  // Escape is left to the camera dialog, which reads it as "keep shooting".
+  useDialogFocus(ref, null, { lockScroll: false, initialFocus: keepRef });
+
+  return (
+    <div className="absolute inset-0 z-30 grid place-items-center bg-black/60 p-6">
+      <div
+        ref={ref}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="w-full max-w-xs rounded-2xl bg-surface-raised p-5 text-fg shadow-xl"
+      >
+        <h3 id={titleId} className="text-lg font-semibold">
+          Discard {plural(count)}?
+        </h3>
+        <p className="mt-1 text-sm text-muted">They haven&apos;t been added to the item.</p>
+        <div className="mt-5 grid gap-2.5">
+          <button
+            ref={keepRef}
+            type="button"
+            onClick={onKeep}
+            className="touch-manipulation rounded-xl bg-primary p-3 font-semibold text-white hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+          >
+            Keep shooting
+          </button>
           <button
             type="button"
-            onClick={handleCapture}
-            disabled={!!error}
-            className="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-primary hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
+            onClick={onDiscard}
+            className="touch-manipulation rounded-xl border border-line-strong p-3 font-semibold text-danger hover:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-danger"
           >
-            <CameraIcon className="h-5 w-5 mr-2" />
-            Capture Photo
+            Discard
           </button>
         </div>
       </div>

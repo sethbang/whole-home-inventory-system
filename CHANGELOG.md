@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Take several photos in one go.** The camera stays open after each
+  shot. Thumbnails of the photos taken so far sit above the shutter, each
+  with a button to remove it, and Done adds them all at once (up to 10 per
+  session). On Add Item they join the photos waiting to be saved; on an
+  item's page they upload straight away, with an "Uploading N photos…"
+  line and a message saying how many failed if any do.
+- **Closing the camera with photos asks first.** × or Escape shows
+  "Discard N photos?" with Keep shooting as the default.
+- **A clearer screen when camera access is off.** It explains how to turn
+  the camera back on for your device and browser (iPhone home-screen app,
+  Safari, Chrome on iPhone, or the address bar elsewhere), has a Try again
+  button, and the photo camera offers "Choose a photo instead".
+
+### Changed
+
+- **The camera and scanner fill the screen on phones**, in portrait and
+  on their side, and open as a centred window on larger screens. Close is
+  at the top left, the flashlight at the top right.
+- **Saved photos match what the preview showed.** The camera crops each
+  photo to the visible preview instead of saving the wider sensor frame.
+  Every device now asks for a 1920×1080 camera picture (previously only
+  iPhones did), so photos stay sharp after the crop.
+- **The scanner has a wider frame for barcodes** with a scanning line
+  (still when reduced motion is on), buzzes on phones that support it, and
+  shows the scanned code before closing.
+- **Keyboard use in both:** focus starts on Close, Tab stays inside, and
+  Escape closes (or answers the discard question first).
+
 ## [3.3.4] - 2026-12-08
 
 **Upgrade note:** rebuild both images (`./bin/whis up --build` or

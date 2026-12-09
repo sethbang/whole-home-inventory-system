@@ -374,7 +374,10 @@ export default function AddItem() {
 
           {showCamera && (
             <CameraCapture
-              onCapture={(file) => setSelectedFiles((prev) => [...prev, file])}
+              onDone={(files) => {
+                setSelectedFiles((prev) => [...prev, ...files]);
+                setShowCamera(false);
+              }}
               onClose={() => setShowCamera(false)}
             />
           )}

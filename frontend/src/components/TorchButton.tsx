@@ -1,23 +1,28 @@
-import { BoltIcon, BoltSlashIcon } from '@heroicons/react/24/outline';
+import { BoltIcon } from '@heroicons/react/24/outline';
+import { BoltIcon as BoltSolidIcon } from '@heroicons/react/24/solid';
+
+import { roundButton, roundButtonOn } from './camera/styles';
 
 interface TorchButtonProps {
   on: boolean;
   onToggle: () => void;
 }
 
-/** Flashlight toggle shown in the camera and scanner dialogs. */
+/**
+ * Round flashlight toggle for the camera dialogs. Its state shows as
+ * colour (yellow and filled when on) and as `aria-pressed`, not as text.
+ */
 export default function TorchButton({ on, onToggle }: TorchButtonProps) {
-  const Icon = on ? BoltSlashIcon : BoltIcon;
+  const Icon = on ? BoltSolidIcon : BoltIcon;
   return (
     <button
       type="button"
       onClick={onToggle}
       aria-pressed={on}
       aria-label={on ? 'Turn off flashlight' : 'Turn on flashlight'}
-      className="inline-flex items-center rounded-md border border-line-strong bg-surface-raised px-4 py-2 text-sm font-medium text-muted shadow-sm hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
+      className={on ? roundButtonOn : roundButton}
     >
-      <Icon className="mr-2 h-5 w-5" />
-      {on ? 'Light off' : 'Light on'}
+      <Icon className="h-5 w-5" aria-hidden="true" />
     </button>
   );
 }
