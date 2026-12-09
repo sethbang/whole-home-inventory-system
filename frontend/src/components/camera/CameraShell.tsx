@@ -13,6 +13,9 @@ export interface CameraShellProps {
   torch: { supported: boolean; on: boolean; toggle: () => void };
   /** Controls in the bottom bar. */
   footer?: ReactNode;
+  /** Move the footer to a column on the right edge when a phone is on its
+   *  side (the `side:` variant), within reach of the right thumb. */
+  footerSide?: boolean;
   /** Drawn above everything, e.g. the discard prompt. */
   overlay?: ReactNode;
   /** The viewfinder layer. */
@@ -32,6 +35,7 @@ export default function CameraShell({
   onRequestClose,
   torch,
   footer,
+  footerSide = false,
   overlay,
   children,
   themed = false,
@@ -54,7 +58,10 @@ export default function CameraShell({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative h-full w-full overflow-hidden bg-black text-white focus:outline-none win:h-[min(80dvh,720px)] win:max-w-lg win:rounded-2xl win:shadow-2xl"
+        // A long press (e.g. holding the shutter) must not select text or
+        // open the iPhone callout menu.
+        onContextMenu={(event) => event.preventDefault()}
+        className="relative h-full w-full select-none overflow-hidden bg-black text-white [-webkit-touch-callout:none] focus:outline-none win:h-[min(80dvh,720px)] win:max-w-lg win:rounded-2xl win:shadow-2xl"
       >
         {/* Top bar first in the DOM so focus starts on Close. */}
         <div
@@ -92,7 +99,14 @@ export default function CameraShell({
         <div className="absolute inset-0">{children}</div>
 
         {footer && (
-          <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-b from-transparent to-black/70 to-45% px-4 pt-8 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+          <div
+            className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-b from-transparent to-black/70 to-45% px-4 pt-8 pb-[max(1.5rem,env(safe-area-inset-bottom))] ${
+              footerSide
+                ? // Overlaid on the preview, so the photo's crop is unchanged.
+                  'side:left-auto side:top-0 side:flex side:bg-gradient-to-r side:pl-10 side:pr-[max(1rem,env(safe-area-inset-right))] side:pt-[4.5rem] side:pb-[max(1rem,env(safe-area-inset-bottom))]'
+                : ''
+            }`}
+          >
             {footer}
           </div>
         )}

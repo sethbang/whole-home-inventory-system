@@ -36,6 +36,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shows the scanned code before closing.
 - **Keyboard use in both:** focus starts on Close, Tab stays inside, and
   Escape closes (or answers the discard question first).
+- **Holding a phone on its side moves the camera controls to the right
+  edge,** within reach of your right thumb: the thumbnails become a
+  scrolling column, with the shutter and Done beside them.
+- **A long press in the camera no longer selects text** or opens the
+  iPhone menu.
+- **Development only:** the React Query devtools badge is now off unless
+  `VITE_QUERY_DEVTOOLS=true` is set in `frontend/.env` (it covered the
+  camera's Done button on phones).
 
 ## [3.3.4] - 2026-12-08
 

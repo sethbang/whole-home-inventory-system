@@ -37,6 +37,15 @@
   }
 }
 
+/* A phone on its side: landscape and too short for the window. The camera
+   moves its controls to the right edge, under the right thumb. Never true
+   at the same time as `win`. */
+@custom-variant side {
+  @media (orientation: landscape) and (height < 37.5rem) {
+    @slot;
+  }
+}
+
 @theme {
   --color-primary: #0284c7;
   --color-primary-hover: #0369a1;

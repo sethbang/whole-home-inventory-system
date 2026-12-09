@@ -120,6 +120,15 @@ describe('CameraShell', () => {
     expect(onRequestClose).toHaveBeenCalledTimes(1);
   });
 
+  it('ignores a long press instead of selecting text or opening a menu', () => {
+    // Holding the shutter selected the "N photos" label on iPhone.
+    render(<Shell />);
+    const done = screen.getByRole('button', { name: 'Done' });
+    // fireEvent returns false when the default action was prevented.
+    expect(fireEvent.contextMenu(done)).toBe(false);
+    expect(screen.getByRole('dialog')).toHaveClass('select-none');
+  });
+
   it('puts the top bar first, so focus starts on Close', () => {
     render(
       <CameraShell

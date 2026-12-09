@@ -316,7 +316,9 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
 
   const limitNote =
     shots.length >= MAX_SHOTS ? (
-      <p className="mt-2 text-center text-[13px]">{LIMIT_NOTE}</p>
+      <p className="mt-2 text-center text-[13px] side:mt-0 side:mb-2 side:w-24">
+        {LIMIT_NOTE}
+      </p>
     ) : null;
 
   const doneButton = (
@@ -336,6 +338,7 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
       onRequestClose={requestClose}
       torch={torch}
       themed={blocked !== null}
+      footerSide
       overlay={
         confirming ? (
           <DiscardPrompt
@@ -347,25 +350,31 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
       }
       footer={
         blocked ? undefined : (
-          <>
-            <ShotStrip files={shots} onRemove={removeShot} />
-            {limitNote}
-            <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center">
-              <span className="justify-self-start text-[13px] text-gray-300">
-                {shots.length > 0 ? plural(shots.length) : ''}
-              </span>
-              <button
-                type="button"
-                aria-label="Take photo"
-                onClick={handleCapture}
-                disabled={!ready || atLimit || finishing}
-                className="grid h-[74px] w-[74px] touch-manipulation place-items-center rounded-full border-4 border-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black disabled:opacity-40"
-              >
-                <span className="h-[58px] w-[58px] rounded-full bg-white" />
-              </button>
-              {doneButton}
+          // Sideways: thumbnails in a column, then count / shutter / Done
+          // stacked down the right edge.
+          <div className="side:flex side:h-full side:items-stretch side:gap-3">
+            <ShotStrip files={shots} onRemove={removeShot} sideways />
+            <div className="side:flex side:flex-col side:items-center">
+              {limitNote}
+              <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center side:mt-0 side:min-h-0 side:flex-1 side:grid-cols-1 side:grid-rows-[1fr_auto_1fr] side:justify-items-center">
+                <span className="justify-self-start text-[13px] text-gray-300 side:self-start side:justify-self-center">
+                  {shots.length > 0 ? plural(shots.length) : ''}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Take photo"
+                  onClick={handleCapture}
+                  disabled={!ready || atLimit || finishing}
+                  className="grid h-[74px] w-[74px] touch-manipulation place-items-center rounded-full border-4 border-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black disabled:opacity-40"
+                >
+                  <span className="h-[58px] w-[58px] rounded-full bg-white" />
+                </button>
+                <div className="justify-self-end side:self-end side:justify-self-center">
+                  {doneButton}
+                </div>
+              </div>
             </div>
-          </>
+          </div>
         )
       }
     >
