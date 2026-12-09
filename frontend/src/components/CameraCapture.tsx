@@ -316,9 +316,7 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
 
   const limitNote =
     shots.length >= MAX_SHOTS ? (
-      <p className="mt-2 text-center text-[13px] side:mt-0 side:mb-2 side:w-24">
-        {LIMIT_NOTE}
-      </p>
+      <p className="mt-2 text-center text-[13px]">{LIMIT_NOTE}</p>
     ) : null;
 
   const doneButton = (
@@ -355,9 +353,20 @@ export default function CameraCapture({ onDone, onClose }: CameraCaptureProps) {
           <div className="side:flex side:h-full side:items-stretch side:gap-3">
             <ShotStrip files={shots} onRemove={removeShot} sideways />
             <div className="side:flex side:flex-col side:items-center">
-              {limitNote}
-              <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center side:mt-0 side:min-h-0 side:flex-1 side:grid-cols-1 side:grid-rows-[1fr_auto_1fr] side:justify-items-center">
-                <span className="justify-self-start text-[13px] text-gray-300 side:self-start side:justify-self-center">
+              {atLimit && (
+                // Sideways there's little height: a short note, and the
+                // count steps aside so Done always fits.
+                <p className="mt-2 text-center text-[13px] side:mt-0 side:mb-1 side:w-20 side:text-xs">
+                  <span className="side:hidden">{LIMIT_NOTE}</span>
+                  <span className="hidden side:inline">Limit reached</span>
+                </p>
+              )}
+              <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center side:mt-0 side:min-h-0 side:flex-1 side:grid-cols-1 side:grid-rows-[1fr_auto_1fr] side:gap-y-2 side:justify-items-center">
+                <span
+                  className={`justify-self-start text-[13px] text-gray-300 side:self-start side:justify-self-center ${
+                    atLimit ? 'side:hidden' : ''
+                  }`}
+                >
                   {shots.length > 0 ? plural(shots.length) : ''}
                 </span>
                 <button
