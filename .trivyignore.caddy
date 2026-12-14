@@ -9,3 +9,11 @@
 # that parse HTML. Remove once caddy:2-alpine ships x/net >= 0.62.0.
 # Extended 2026-11-30: still no Caddy release with the fix (latest v2.11.9).
 CVE-2026-78661 exp:2026-12-31
+
+# klauspost/compress zstd decoder panic on a crafted two-block frame
+# (GHSA-fpmh-frq8-7rj8, fixed in 1.20.2). Caddy master has 1.20.3 but the
+# latest release (v2.11.9) still ships 1.20.1. Unreachable for WHIS: only
+# the zstd *decoder* is affected (DecodeAll / streaming reader), and our
+# Caddyfile only *encodes* responses (`encode gzip zstd`); nothing decodes
+# client-supplied zstd. Remove once caddy:2-alpine ships compress >= 1.20.2.
+CVE-2026-116591 exp:2026-12-31
